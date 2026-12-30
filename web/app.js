@@ -3,7 +3,6 @@ import {
   shareHTML,
   rich,
   guideHTML,
-  evalSteps,
   suiteFile,
   suiteCSV,
   suiteHTML,
@@ -23,170 +22,142 @@ import {
   checkRuleSet,
   applyRuleChanges,
 } from './rule-tools.js';
-import { sameFlow, validateFlows, versionGrid, withFlows } from './structure.js';
-const $ = (x) => document.getElementById(x),
-  dlg = $('dialog'),
-  e = (x) =>
-    String(x ?? '')
-      .replaceAll('&', '&amp;')
-      .replaceAll('<', '&lt;')
-      .replaceAll('>', '&gt;')
-      .replaceAll('"', '&quot;')
-      .replaceAll("'", '&#39;');
+import { sameFlow, validateFlows, withFlows } from './structure.js';
+import { isExam, live, levels, historyOf, fair, passes, levelOf, missesOf, columnsOf } from './scores.js';
+import {
+  $,
+  dlg,
+  e,
+  ico,
+  btn,
+  iconBtn,
+  menu,
+  tag,
+  opt,
+  select,
+  tabs,
+  field,
+  time,
+  ms,
+  unique,
+  api,
+  toast,
+  modal,
+  download,
+} from './ui.js';
+
 let state,
-  page = 'report',
-  bid = '',
+  page = 'scores',
   sid = '',
   qid = '',
-  filter = 0,
+  tab = 0,
+  who = '',
+  each = false,
+  allRecords = false,
+  reasons = false,
   auth = false,
-  compare = null,
-  focusKey = '',
   detail,
   editor,
-  scratch,
-  timer,
-  scope = null;
-const paths = {
-  chart: 'M3 3v18h18M8 16v-5m5 5V5m5 11V8',
-  flow: 'M5 4h14v5H5zM3 16h7v5H3zM14 16h7v5h-7zM12 9v4M6 16v-3h12v3',
-  play: 'M8 5v14l12-7z',
-  run: 'M3 12h4l3-8 4 16 3-8h4',
-  agent: 'M4 6h16v14H4zM12 6V2M9 12h.1M15 12h.1M9 16h6M2 10v6m20-6v6',
-  search: 'M16 16l5 5M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
-  rules: 'M3 6l2 2 4-5m3 3h9M3 14l2 2 4-5m3 3h9M3 21h18',
-  open: 'M14 3h7v7m0-7L11 13m0-8H4v15h15v-7',
-  plus: 'M12 5v14M5 12h14',
-  close: 'M6 6l12 12M18 6L6 18',
-  edit: 'M4 20l1-5L17 3l4 4L9 19zM14 6l4 4',
-  check: 'M20 6L9 17l-5-5',
-  stop: 'M5 5h14v14H5z',
-  flag: 'M5 21V4q4-2 8 0t7 0v11q-3 2-7 0t-8 0',
-  cross: 'M12 3l9 4v6q-1 6-9 9-8-3-9-9V7zM12 8v5m0 3v.1',
-  list: 'M5 4h14v17H5zM9 9h6m-6 4h6m-6 4h3',
-  back: 'M20 12H4m6-6-6 6 6 6',
-  down: 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
-  copy: 'M9 9h12v12H9zM15 6V3H3v12h3',
-  arrow: 'M8 5l7 7-7 7',
-  gen: 'M10 3l2.5 7L20 12l-7.5 2L10 21l-2.5-7L1 12l6.5-2zM19 2v5m-2.5-2.5h5',
+  scratch;
+// 记住哪些行是展开的，刷新后不收起来。
+const opened = new Set();
+const types = { draft: '写成稿', scout: '问清需求', revise: '答疑和修改' };
+const doing = {
+  queued: '还没轮到',
+  running: 'AI 正在回答',
+  judging: '正在判分',
+  stopped: '已停止',
+  error: '中断了',
 };
-const ico = (k, n = 17) =>
-  `<svg width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[k] || paths.list}"/></svg>`;
-const btn = (act, label, icon = '', cls = '', id = '') =>
-  `<button type="button" class="${cls}" data-act="${act}" data-id="${e(id)}" aria-label="${e(label || { close: '关闭', edit: '编辑', plus: '添加', copy: '复制' }[icon] || act)}">${icon ? ico(icon) : ''}${e(label)}</button>`;
-const opt = (x, label, v) => `<option value="${e(x)}" ${v === x ? 'selected' : ''}>${e(label)}</option>`;
-const tag = (s, c = '') => `<span class="badge ${c}">${e(s)}</span>`,
-  sub = (s) => `<div class="sub">${e(s)}</div>`;
-const select = (id, opts, cur) =>
-  `<select id="${id}">${opts.map(([k, v]) => opt(k, v, cur)).join('')}</select>`;
-const tabs = (a, arr, idx) =>
-  `<div class="tabs">${arr.map((s, i) => btn(a, s, '', i === idx ? 'active' : '', i)).join('')}</div>`;
-const field = (name, id, s = '', multi = false, place = '') =>
-  `<label class="field">${e(name)}${multi ? `<textarea rows="${multi}" placeholder="${e(place)}" id="${id}">${e(s)}</textarea>` : `<input id="${id}" value="${e(s)}" placeholder="${e(place)}">`}</label>`;
-const head = (title, desc, buttons = '') =>
-  `<div class="split head"><div><h1>${e(title)}</h1><p class="sub">${e(desc)}</p></div><div class="tools">${buttons}</div></div>`;
-const time = (t) =>
-    new Date(t).toLocaleString('zh-CN', {
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    }),
-  ms = (n) => (n == null ? '—' : (n / 1000).toFixed(1) + ' 秒');
-const suite = () =>
-    (page !== 'answers' && scratch) || state.suites.find((s) => s.id === sid) || state.suites[0],
+
+// AI 刚出好、还没保存的题集放在 scratch 里，页面先显示它。
+const suite = () => scratch || state.suites.find((s) => s.id === sid) || state.suites[0],
   question = () => suite().questions.find((q) => q.id === qid) || suite().questions[0];
-const batch = () => state.batches.find((b) => b.id === bid) || state.batches[0];
-// 考裁判的批次不算 AI 的成绩。
-const isExam = (b) => b.agent.id === 'reference';
-const live = (b) => ['running', 'syncing', 'waiting'].includes(b.status),
-  unique = (a) => [...new Set(a)];
-const types = { draft: '成稿', scout: '澄清', revise: '答疑与修订' };
-const stats = (b) => {
-  const d = b.rows.filter((r) => r.grade);
-  return {
-    d: d.length,
-    p: d.filter((r) => r.grade.pass).length,
-    v: d.filter((r) => r.grade.veto).length,
-    q: d.filter((r) => !r.grade.clean).length,
-    n: b.rows.length,
-  };
-};
-const pct = (a, n) => (n ? Number(((a / n) * 100).toFixed(1)) + '%' : '—');
-const api = async (name, data = {}, signal) => {
-  const res = await fetch('/api/' + name, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Studio': '1' },
-    body: JSON.stringify(data),
-    signal,
-  });
-  const x = await res.json();
-  if (!res.ok) throw Error(x.error);
-  return x;
-};
-function toast(s) {
-  clearTimeout(timer);
-  $('toast').textContent = s;
-  timer = setTimeout(() => ($('toast').textContent = ''), 3600);
-}
-function modal(title, html, foot = '', drawer = false) {
-  dlg.className = drawer ? 'drawer' : '';
-  dlg.innerHTML = `<div class="modalhead split"><h2>${e(title)}</h2>${btn('close', '', 'close', 'smallbtn')}</div><div class="modalbody">${html}</div><div class="modalfoot"><span class="dialogerror" id="err"></span>${foot || btn('close', '关闭')}</div>`;
-  if (!dlg.open) dlg.showModal();
-  dlg.scrollTop = 0;
-}
-function download(name, text, type = 'text/plain') {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], { type: type + ';charset=utf-8' }));
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-}
-const navs = [
-  ['report', '版本报告', 'chart'],
-  ['runs', '评测批次', 'run'],
-  ['answers', '答案与打分', 'check'],
-  ['suite', '评测集', 'flow'],
-  ['agents', 'Agent 接入', 'agent'],
-];
-function nav() {
-  $('nav').innerHTML =
-    `<div class="logo"><svg width="31" height="31" viewBox="0 0 36 36"><circle cx="15.8" cy="15.8" r="11.7" fill="none" stroke="#80ebcd" stroke-width="3.8"/><path d="M10 16l4 4 8-9M25 25l7 7" stroke="white" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>评镜<span>评测台</span></div>${navs.map(([k, t, i]) => (k === 'report' ? '<div class="navlabel">评测分析</div>' : k === 'suite' ? '<div class="navlabel">设计与接入</div>' : '') + btn('nav', t, i, k === page ? 'on' : '', k)).join('')}<div class="foot"><div><i class="dot ${auth ? '' : 'off'}"></i>${e(state.engine)}</div><small>${auth ? '可以出题和判分' : '还没连上模型，只能看题和答案'}</small></div>${state.promptfoo ? `<a href="http://127.0.0.1:15500/evals" target="_blank" rel="noreferrer">Promptfoo ${ico('open', 14)}</a>` : ''}`;
-  $('bar').innerHTML =
-    `<div class="flex"><span class="sub">工作空间</span>${ico('arrow', 12)}<b>${navs.find((n) => n[0] === page)[1]}</b></div><div class="tools">${state.batches.some(live) ? btn('active', '评测进行中', 'run', 'text') : tag('本机运行', 'good')}${btn('run', '发起评测', 'play', 'primary')}</div>`;
-}
-function noRuns() {
+const batchesOf = (s) => state.batches.filter((b) => b.suite.id === s.id);
+const whoKey = (b) => JSON.stringify([b.agent.id, b.version]),
+  whoName = (b) => b.agent.name + ' · ' + b.version;
+// 现在看的是谁的成绩。默认看最近一次跑过大半题的那个版本，混着看旧版本会看不出现在行不行。
+function current(s) {
+  const list = batchesOf(s).filter((b) => !isExam(b));
   return (
-    head(navs.find((n) => n[0] === page)[1], '还没有评测记录。') +
-    `<div class="box pad"><p>先看看题目和标准答案，再发起第一次评测。</p><div class="flex gap">${btn('nav', '看题目和标准答案', 'check', '', 'answers')}${btn('run', '发起评测', 'play', 'primary')}</div></div>`
+    list.find((b) => whoKey(b) === who) ||
+    list.find((b) => b.rows.filter((r) => r.grade).length * 2 >= s.questions.length) ||
+    list[0]
   );
 }
+function mine(s) {
+  const now = current(s);
+  return now ? batchesOf(s).filter((b) => whoKey(b) === whoKey(now)) : [];
+}
+const runsOf = (q, batches = mine(suite())) =>
+  historyOf(batches, q.id, state.signatures?.[suite().id]?.[q.id]);
+const levelFor = (q) => levels[levelOf(fair(runsOf(q)))];
+
+function sidebar() {
+  const s = suite(),
+    now = question(),
+    running = state.batches.some(live);
+  const list = unique(s.questions.map((q) => q.scenario))
+    .map((scene, i, all) => {
+      const rows = s.questions
+        .filter((q) => q.scenario === scene)
+        .map((q) => {
+          const x = levelFor(q),
+            on = page === 'question' && q.id === now.id;
+          return `<button type="button" data-act="choose" data-id="${e(q.id)}" title="${e(q.name)}" ${on ? 'aria-current="page"' : ''}><span class="tagid">${e(q.id)}</span><span class="cut">${e(q.name)}</span>${x.tone ? `<i class="dot ${x.tone}" role="img" aria-label="${x.name}" title="${x.name}"></i>` : ''}</button>`;
+        })
+        .join('');
+      return (all.length > 1 ? `<div class="scene cut" title="${e(scene)}">${e(scene)}</div>` : '') + rows;
+    })
+    .join('');
+  const link = (key, name, icon, extra = '') =>
+    `<button type="button" data-act="nav" data-id="${key}" ${page === key ? 'aria-current="page"' : ''}>${ico(icon)}<span class="grow">${name}</span>${extra}</button>`;
+  return `<div class="brand"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="7" fill="#c9f31d"/><circle cx="10.8" cy="10.8" r="5" fill="none" stroke="#111" stroke-width="2.2"/><path d="M14.8 14.8l3.6 3.6" stroke="#111" stroke-width="2.4" stroke-linecap="round"/></svg><b class="grow">评镜</b>${iconBtn('fold', '收起侧栏', 'panel')}</div>
+ ${
+   scratch
+     ? `<input id="draftname" aria-label="新题集的名字" value="${e(s.name)}">`
+     : select(
+         'suite',
+         state.suites.map((x) => [x.id, x.name]),
+         s.id,
+         '选题集',
+       )
+ }
+ <nav>${link('scores', '成绩', 'chart', running ? tag('在跑', 'live') : '')}${link('agents', '接入 AI', 'plug')}</nav>
+ <div class="label"><span class="grow">题目 · ${s.questions.length}</span>${iconBtn('findRules', '搜题目和标准', 'search')}${menu(
+   '加题目',
+   [
+     btn('add', '在这条流程里加一道', 'plus'),
+     btn('addFlow', '加一条新流程', 'plus'),
+     btn('addScene', '加一个新场景', 'plus'),
+     scratch ? '' : btn('new', '让 AI 出一套新题', 'spark'),
+   ],
+   'plus',
+ )}</div>
+ <div class="qlist" id="qlist">${list}</div>
+ <div class="engine"><i class="dot ${auth ? 'good' : 'warn'}"></i>${auth ? '裁判：' + e(state.engine) : '没连上模型，只能看不能跑'}</div>`;
+}
+const bar = (crumbs, buttons = '') =>
+  `<header class="bar"><div class="crumbs">${iconBtn('fold', '展开侧栏', 'panel')}${crumbs.map((x, i) => (i === crumbs.length - 1 ? `<b>${e(x)}</b>` : `<span>${e(x)}</span><i>/</i>`)).join('')}</div><div class="tools">${buttons}</div></header>`;
+
 function render() {
   const params = new URLSearchParams({ page });
-  if (page === 'report' && batch()) {
-    params.set('batch', batch().id);
-    if (focusKey) params.set('focus', focusKey);
-    if (compare !== null) params.set('cols', compare.join(','));
-  }
-  const old = $('matrixscroll'),
-    left = old?.scrollLeft || 0,
-    top = old?.scrollTop || 0;
-  if (['suite', 'answers'].includes(page)) {
+  if (suite().id) params.set('suite', suite().id);
+  if (page === 'question') {
     params.set('q', question().id);
-    if (suite().id) params.set('suite', suite().id);
+    params.set('tab', tab);
   }
   history.replaceState(null, '', '?' + params);
-  nav();
-  const blank = page === 'runs' ? state.batches.every(isExam) : page === 'report' && !state.batches.length;
-  $('view').innerHTML = blank
-    ? noRuns()
-    : { report, runs, answers: answersPage, suite: design, agents }[page]();
-  if ($('matrixscroll')) {
-    $('matrixscroll').scrollLeft = left;
-    $('matrixscroll').scrollTop = top;
-  }
-  hydrate();
+  const down = $('qlist')?.scrollTop || 0,
+    at = document.activeElement?.closest?.('#nav, #view') && document.activeElement;
+  $('nav').innerHTML = sidebar();
+  $('view').innerHTML = { scores: scoresPage, question: questionPage, agents: agentsPage }[page]();
+  $('qlist').scrollTop = down;
+  // 重画以后，键盘焦点还回到原来的按钮上。
+  if (at?.dataset.act)
+    [...document.querySelectorAll(`[data-act="${at.dataset.act}"]`)]
+      .find((x) => x.dataset.id === at.dataset.id)
+      ?.focus({ preventScroll: true });
 }
 async function sync() {
   state = await api('state');
@@ -194,458 +165,257 @@ async function sync() {
 }
 function goto(p) {
   page = p;
-  filter = 0;
+  if (innerWidth <= 880) document.body.classList.add('folded');
   render();
-  window.scrollTo(0, 0);
+  $('main').scrollTo(0, 0);
 }
-const fmtBatch = (b) => b.agent.name + ' · ' + b.version + '　' + time(b.start) + ' · ' + b.id.slice(0, 5);
-const pfLink = (b) =>
-  b.pf && state.promptfoo
-    ? `<a class="btn slim" href="http://127.0.0.1:15500/eval/${encodeURIComponent(b.pf)}" target="_blank" rel="noreferrer">Promptfoo ${ico('open', 14)}</a>`
-    : '';
-const status = (b) =>
-  live(b)
-    ? tag(b.status === 'syncing' ? '同步中' : b.status === 'waiting' ? '排队中' : '运行中', 'live')
-    : b.status === 'done'
-      ? tag('已完成', 'good')
-      : tag(b.status === 'stopped' ? '已停止' : '部分完成', 'warn');
-const snapshots = new Map(),
-  unfold = new Set(),
-  promptsOpen = new Set();
-const candidates = (b) => state.batches.filter((c) => c.suite.id === b.suite.id && c.agent.id === b.agent.id);
-function columns() {
-  const base = batch(),
-    list = candidates(base);
-  const others =
-    compare === null
-      ? base.group
-        ? list.filter((b) => b.group === base.group)
-        : list.filter((b) => b.id !== base.id).slice(0, 2)
-      : list.filter((b) => compare.includes(b.id));
-  return [base, ...others.filter((b) => b.id !== base.id)].sort((a, b) =>
-    a.group && a.group === b.group ? a.iteration - b.iteration : a.start - b.start,
+
+// —— 成绩 ——
+function progress(b) {
+  const done = b.rows.filter((r) => r.grade).length,
+    now = b.rows.find((r) => ['running', 'judging'].includes(r.state));
+  return `<div class="card progress"><div class="split"><div><b>${isExam(b) ? '正在考裁判' : '正在评测 ' + e(whoName(b))}</b><p class="sub">${b.repeats ? `第 ${b.iteration} 次，共 ${b.repeats} 次。` : ''}判完 ${done} / ${b.rows.length} 道${now ? `，${now.id} ${now.last ? e(now.last) : doing[now.state]}` : ''}</p></div>${btn('stop', '停下来', 'stop', '', b.id)}</div><div class="track"><i style="width:${(done / b.rows.length) * 100}%"></i></div></div>`;
+}
+function scoreCell(c, q) {
+  const all = runsOf(q, c.batches),
+    runs = fair(all),
+    last = runs[0] || all[0];
+  if (!last) return '<td class="none">没跑</td>';
+  const open = (html) =>
+    `<td><button type="button" class="cell" data-act="evidence" data-id="${last.b.id}@${e(q.id)}">${html}</button></td>`;
+  if (!runs.length)
+    return open(last.r.grade ? '<small>标准改过，没重跑</small>' : tag(doing[last.r.state] || '没判完'));
+  const n = passes(runs),
+    bad = Object.keys(missesOf(runs)).filter((id) => id[0] !== 'Q');
+  return open(
+    tag(
+      each ? (n ? '及格' : '不及格') : `及格 ${n}/${runs.length} 次`,
+      n === runs.length ? 'good' : n ? 'warn' : 'bad',
+    ) + (bad.length ? `<small>卡在 ${bad.sort().join('、')}</small>` : ''),
   );
 }
-async function snapshot(b) {
-  if (snapshots.has(b.id)) return;
-  const { suite } = await api('detail', { id: b.id });
-  snapshots.set(b.id, new Map(suite.questions.map((q) => [q.id, q])));
-}
-async function hydrate() {
-  if (page !== 'report' || !batch()) return;
-  const batches = columns();
-  if (batches.every((b) => snapshots.has(b.id))) return;
-  try {
-    await Promise.all(batches.map(snapshot));
-    if (page === 'report' && columns().every((b) => snapshots.has(b.id))) render();
-  } catch (err) {
-    fail(err);
-  }
-}
-function lineItems(q) {
-  return ['m', 'v', 'b'].flatMap((k, j) =>
-    q[k].map((text, i) => ({ id: 'MVQ'[j] + (i + 1), name: ruleNames[j], text, j })),
-  );
-}
-function matrix(cols) {
-  const rows = new Map(),
-    counts = new Map();
-  for (const b of cols)
-    for (const r of b.rows) {
-      const key = r.id + '-' + r.signature;
-      if (!rows.has(key)) {
-        const q = snapshots.get(b.id)?.get(r.id);
-        rows.set(key, { key, id: r.id, name: r.name, scenario: r.scenario, q, cells: new Map() });
-        counts.set(r.id, (counts.get(r.id) || 0) + 1);
-      }
-      rows.get(key).cells.set(b.id, r);
-    }
-  return [...rows.values()]
-    .filter((t) => !focusKey || t.key === focusKey)
-    .map((row) => {
-      const cells = [...row.cells.values()],
-        graded = cells.filter((c) => c.grade);
-      const variants = unique(graded.map((r) => JSON.stringify([r.grade.failed, r.grade.quality])));
-      const diff = variants.length > 1;
-      return {
-        ...row,
-        changed: counts.get(row.id) > 1,
-        diff,
-        total: graded.length,
-        passed: graded.filter((c) => c.grade.pass).length,
-        flags: [
-          true,
-          diff,
-          graded.some((r) => !r.grade.pass),
-          graded.some((r) => !r.grade.clean),
-          cells.some((r) => !r.grade),
-        ],
-      };
-    })
-    .sort((a, b) => a.id.localeCompare(b.id, 'zh-CN', { numeric: true }));
-}
-function colHead(b, i) {
-  const s = stats(b);
-  return `<th scope="col" class="trial ${b.id === bid ? 'current' : ''}"><div class="split"><b>第 ${i + 1} 次</b><span class="small">${time(b.start)}</span></div>
- <div class="trialversion" title="${e(fmtBatch(b))}">${e(b.version)} · R${b.suite.rev}</div>
- <div class="split small"><span>${s.d ? '批次通过 ' + s.p + ' / ' + s.d : '暂无判分'}</span>${live(b) ? status(b) : s.d < s.n ? tag('未完成 ' + (s.n - s.d), 'warn') : tag(pct(s.p, s.d), s.p === s.d ? 'good' : '')}</div></th>`;
-}
-function resultCell(b, t) {
-  const r = t.cells.get(b.id);
-  if (!r) return '<td class="missing">未选此题</td>';
-  const g = r.grade,
-    token = b.id + '@' + r.id;
-  const label =
-    { running: '生成中', judging: '判分中', error: '中断', queued: '待执行', stopped: '已停止' }[r.state] ||
-    '未完成';
-  const desc = g
-    ? [...g.failed.map((k) => tag(k, 'bad')), ...g.quality.map((k) => tag(k, 'warn'))].join(' ') ||
-      '<small>全部符合</small>'
-    : `<small class="cut" title="${e(r.error || r.last)}">${e(r.error || r.last || '暂无记录')}</small>`;
-  return `<td class="trial ${b.id === bid ? 'target' : ''}"><div class="split"><button class="plain" data-act="evidence" data-id="${token}">${g ? (g.pass ? tag('✓ 成功', 'good') : tag(g.veto ? '一票否决' : '未通过', 'bad')) : tag(label, r.error ? 'warn' : 'live')}</button><span class="delay">${ms(r.duration)}</span></div>
- <button class="plain marks" data-act="evidence" data-id="${token}">${desc}</button>
- <div class="flex celllinks">${btn('output', '回答', '', 'text slim', token)}${btn('trace', b.legacy ? '历史对话 ' + r.steps : 'Trace ' + r.steps, 'run', 'text slim', token)}</div></td>`;
-}
-function evidenceCell(r, rule) {
-  const value = r?.grade?.items[rule.id];
-  if (!value) return '<td class="missing">—</td>';
-  const bad = isBad(rule.id, value[0]);
-  return `<td class="criterion">${tag(
-    verdictWords[rule.id[0]][value[0]],
-    bad ? (rule.j === 2 ? 'warn' : 'bad') : 'good',
-  )}<small>${e(value[1])}</small></td>`;
-}
-function matrixRow(t, cols) {
-  const { q, key } = t,
-    exp = unfold.has(key),
-    full = promptsOpen.has(key);
-  const title = `<div class="flex"><span class="tagid">${t.id}</span>${t.changed ? tag('标准或题面有变', 'warn') : ''}${t.diff ? tag('结果有差异', 'warn') : ''}</div><b>${e(t.name)}</b>`;
-  if (!q) return `<tr><td>${title}</td><td>读取题面…</td>${cols.map((b) => resultCell(b, t)).join('')}</tr>`;
-  const input = full
-    ? `<div class="pre">${e([q.context ? '背景 · ' + q.context : '', ...q.turns.map((x, i) => '第 ' + (i + 1) + ' 轮　' + x)].filter(Boolean).join('\n\n'))}</div>`
-    : `<div class="clamp">${e(q.turns[0])}</div>`;
-  const main = `<tr class="taskrow"><td>${title}${input}<div class="flex">${btn('turns', full ? '收起题面' : '题面 · ' + q.turns.length + ' 轮', '', 'text slim', key)}${focusKey ? '' : btn('focus', '历次对照', '', 'text slim', key)}</div></td>
- <td><p class="${exp ? '' : 'clamp'}" title="${e(q.success)}">${e(q.success)}</p>
- <div class="rulecounts">必须 ${q.m.length}　不能 ${q.v.length}　小毛病 ${q.b.length}</div>${btn('criteria', exp ? '收起规则' : '展开 ' + lineItems(q).length + ' 项', 'rules', 'text slim', key)}</td>${cols.map((b) => resultCell(b, t)).join('')}</tr>`;
-  if (!exp) return main;
+function compareRow(q, cols) {
+  const open = opened.has('row:' + q.id);
+  const main = `<tr><th scope="row"><button type="button" class="cell name" data-act="expand" data-id="${e(q.id)}" aria-expanded="${open}">${ico('arrow', 14)}<span class="tagid">${e(q.id)}</span><span>${e(q.name)}</span></button></th>${cols.map((c) => scoreCell(c, q)).join('')}</tr>`;
+  if (!open) return main;
   return (
     main +
-    lineItems(q)
-      .map(
-        (rule) =>
-          `<tr class="ruleline"><td><b class="tagid">${rule.id}</b>　${rule.name}</td><td>${e(rule.text)}</td>${cols.map((b) => evidenceCell(t.cells.get(b.id), rule)).join('')}</tr>`,
-      )
+    indexedRules(q)
+      .map(({ id, text }) => {
+        const cells = cols.map((c) => {
+          const runs = fair(runsOf(q, c.batches)),
+            n = missesOf(runs)[id];
+          if (!runs.length) return '<td class="none">—</td>';
+          if (!n) return `<td><small class="ok">${verdictWords[id[0]][+(id[0] === 'M')]}</small></td>`;
+          const word = verdictWords[id[0]][+(id[0] !== 'M')];
+          return `<td>${tag(each ? word : `${n} 次${word}`, id[0] === 'Q' ? 'warn' : 'bad')}${each ? `<small>${e(runs[0].r.grade.items[id][1])}</small>` : ''}</td>`;
+        });
+        return `<tr class="ruleline"><th scope="row"><span class="tagid">${id}</span>${e(text)}</th>${cells.join('')}</tr>`;
+      })
       .join('')
   );
 }
-function report() {
-  const b = batch(),
-    cols = columns(),
-    all = matrix(cols),
-    rows = all.filter((r) => r.flags[filter]),
-    x = stats(b);
-  const list = state.batches.map((t) => [t.id, fmtBatch(t)]);
-  const active = cols.find((c) => live(c) && c.status !== 'waiting') || cols.find(live);
-  const groupTitle = b.group && cols.every((t) => t.group === b.group) ? '同组重复评测' : '批次对照';
-  const table = `<div class="matrixscroll" id="matrixscroll"><table class="matrix" style="--n:${cols.length}"><colgroup><col class="qcol"><col class="rcol">${cols.map(() => '<col>').join('')}</colgroup>
- <thead><tr><th>测试题目<small>${rows.length} 道 · 按题号排列</small></th><th>评分标准<small>${btn('expandAll', rows.length && rows.every((r) => unfold.has(r.key)) ? '收起全部' : '展开全部规则', '', 'text slim')}</small></th>${cols.map(colHead).join('')}</tr></thead>
- <tbody>${rows.map((t) => matrixRow(t, cols)).join('') || `<tr><td colspan="${cols.length + 2}" class="empty">没有匹配的题目</td></tr>`}</tbody></table></div>`;
-  return (
-    head(
-      '版本报告',
-      b.suite.name + '　/　' + b.agent.name + '　/　' + groupTitle,
-      btn('csv', '导出对照表', 'down') + btn('export', '本次报告', 'list') + pfLink(b),
-    ) +
-    `<div class="box comparebar"><div class="split"><div class="flex grow"><b>当前批次</b>${select('batch', list, b.id)}${status(b)}</div><div class="tools">${btn('solo', cols.length === 1 ? '最近三次' : '只看当前', '', 'slim')}${btn('chooseBatches', '对比批次 · ' + cols.length, 'chart', 'slim')}</div></div>
- ${active ? `<div class="track"><i style="width:${(stats(active).d / stats(active).n) * 100}%"></i></div><div class="split">${sub(active.rows.find((r) => ['running', 'judging'].includes(r.state))?.last || '正在处理…')}${btn('stop', '停止评测', 'stop', 'slim danger', active.id)}</div>` : ''}
- ${!live(b) && !b.legacy && x.d < x.n ? btn('resume', '续跑未完成题', 'play', 'gap') : ''}${b.pfError ? btn('retryPF', '重新同步到 Promptfoo', 'run', 'gap') : ''}
- </div>
- <div class="box space reporttable"><div class="split matrixbar">${
-   focusKey
-     ? '<div class="flex">' +
-       btn('allRows', '返回全表', 'back', 'slim') +
-       '<b>' +
-       e(all[0]?.id) +
-       ' 历次对照</b>' +
-       tag('本题通过 ' + (all[0]?.passed || 0) + ' / ' + (all[0]?.total || 0)) +
-       '</div>'
-     : tabs(
-         'filter',
-         ['全部', '有差异', '未通过', '小毛病', '未完成'].map(
-           (k, i) => k + ' ' + all.filter((t) => t.flags[i]).length,
-         ),
-         filter,
-       )
- }<span class="legend">${cols.length} 次运行 · ${all.filter((t) => t.total > 1).length} 道可比题</span></div>${table}</div>
- <p class="sub gap">绿色表头对应当前批次。展开评分标准可逐项比较证据。未选题和中断题不计入成功率，题面或规则有变时分行展示。${cols.some((c) => c.legacy) ? '历史批次仅保存对话。' : ''}</p>`
-  );
-}
-function chooseBatches() {
-  const b = batch(),
-    ids = columns().map((t) => t.id);
-  modal(
-    '选择对比批次',
-    `<p class="sub gap">同一 Agent 和评测集的运行按时间从左到右排列，最多选择 6 次。</p><div id="historyList">${candidates(
-      b,
+function record(b) {
+  const done = b.rows.filter((r) => r.grade),
+    ok = done.filter((r) => r.grade.pass).length,
+    key = 'record:' + b.id;
+  const status = live(b)
+    ? tag(b.status === 'waiting' ? '排队中' : '在跑', 'live')
+    : b.status === 'done'
+      ? ''
+      : tag('没跑完', 'warn');
+  const chips = b.rows
+    .map(
+      (r) =>
+        `<button type="button" class="chip" data-act="evidence" data-id="${b.id}@${e(r.id)}"><i class="dot ${r.grade ? (r.grade.pass ? 'good' : 'bad') : ''}"></i>${e(r.id)}　${r.grade ? (r.grade.pass ? '及格' : '不及格') : doing[r.state] || '没判完'}</button>`,
     )
-      .map(
-        (t) =>
-          `<label class="check"><input type="checkbox" value="${t.id}" ${ids.includes(t.id) ? 'checked' : ''} ${t.id === b.id ? 'disabled' : ''}><div class="grow"><b>${e(t.version)}　·　R${t.suite.rev}</b>${sub(time(t.start) + '　' + t.id + '　' + t.rows.length + ' 道题')}</div>${t.id === b.id ? tag('当前', 'good') : status(t)}</label>`,
-      )
-      .join('')}</div>`,
-    btn('close', '取消') + btn('applyBatches', '应用对比', 'check', 'primary'),
+    .join('');
+  return `<details class="row record" data-keep="${key}" ${opened.has(key) ? 'open' : ''}><summary><span class="when">${time(b.start)}</span><span class="grow">${e(isExam(b) ? '考裁判' : whoName(b))}${b.repeats ? `<small>　第 ${b.iteration} 次</small>` : ''}</span>${status}<small>${done.length} 道判完，${ok} 道及格</small>${ico('arrow', 14)}</summary>
+ <div class="chips">${chips}</div>
+ <div class="flex">${!live(b) && !b.legacy && done.length < b.rows.length ? btn('resume', '接着跑没跑完的', 'play', '', b.id) : ''}${btn('report', '下载这次的报告', 'down', '', b.id)}${b.pf && state.promptfoo ? `<a class="btn" href="http://127.0.0.1:15500/eval/${encodeURIComponent(b.pf)}" target="_blank" rel="noreferrer">${ico('open')}在 Promptfoo 里看</a>` : ''}${b.pfError ? btn('retryPF', '重新同步到 Promptfoo', '', '', b.id) : ''}</div></details>`;
+}
+// 在跑的那次不算进「跑过几次」。
+function ranOf(batches) {
+  const n = batches.filter((b) => !live(b)).length;
+  return [n && `跑过 ${n} 次`, n < batches.length && '在跑'].filter(Boolean).join('，');
+}
+function scoresPage() {
+  const s = suite(),
+    list = batchesOf(s),
+    now = current(s),
+    running = list.find((b) => live(b) && b.status !== 'waiting') || list.find(live);
+  const intro = (buttons) =>
+    bar(['成绩'], buttons + btn('run', '发起评测', 'play', 'primary')) +
+    `<div class="title"><h1>${e(s.name)}</h1>${tag(s.questions.length + ' 道题')}</div><p class="lead">每道题至少跑 3 次，次次及格才算稳。</p>${running ? progress(running) : ''}`;
+  const shown = allRecords ? list : list.slice(0, 5);
+  const records = list.length
+    ? `<h2>每次评测</h2><div class="card">${shown.map(record).join('')}${list.length > shown.length ? `<div class="row foot">${btn('allRecords', `看全部 ${list.length} 次`, '', 'text')}</div>` : ''}</div>`
+    : '';
+  if (!now)
+    return (
+      intro('') +
+      `<div class="hero"><div class="pill"><span>还没有成绩。先看看题目和标准答案，再发起评测。</span></div></div>` +
+      records
+    );
+  const groups = Object.values(levels)
+    .map((x) => ({ ...x, qs: s.questions.filter((q) => levelFor(q) === x) }))
+    .filter((x) => x.qs.length);
+  const steady = s.questions.filter((q) => levelFor(q) === levels.steady).length,
+    short = s.questions.filter((q) => [levels.few, levels.none].includes(levelFor(q))),
+    enough = s.questions.length - short.length;
+  const options = [
+    ...new Map(list.filter((b) => !isExam(b)).map((b) => [whoKey(b), whoName(b)])).entries(),
+  ];
+  const cols = columnsOf(
+    list.filter((b) => b.agent.id === now.agent.id),
+    each,
+  );
+  return (
+    intro(menu('更多', [btn('csv', '下载对比表', 'down'), btn('exportSuite', '分享整套题和答案', 'share')])) +
+    `<div class="hero"><div class="pill">${select('who', options, whoKey(now), '看谁的成绩')}<span>${s.questions.length} 道题里，<b>${steady}</b> 道稳定及格</span></div></div>
+ <h2>够不够用</h2><div class="card">${groups
+   .map(
+     (x) =>
+       `<div class="row pairrow"><div class="key" title="${x.hint}"><i class="dot ${x.tone}"></i>${x.name}<span class="sub">${x.qs.length}</span></div><div class="chips">${x.qs.map((q) => `<button type="button" class="chip" data-act="choose" data-id="${e(q.id)}" title="${e(q.name)}">${e(q.id)}　${e(q.name)}</button>`).join('')}</div></div>`,
+   )
+   .join('')}
+ <div class="row foot"><b>跑够 3 次</b><span class="sub grow">${enough} / ${s.questions.length} 道${short.length ? '。没跑够的先别下结论' : ''}</span>${short.length && !running ? btn('runShort', `补跑这 ${short.length} 道`, 'play') : ''}<span class="blocks" aria-hidden="true">${s.questions.map((_, i) => `<i class="${i < enough ? 'on' : ''}"></i>`).join('')}</span></div></div>
+ <div class="split section"><h2>前后对比</h2>${tabs('each', ['按版本', '按每次'], +each)}</div>
+ <div class="card scroll"><table class="compare"><thead><tr><th scope="col">题目</th>${cols.map((c) => `<th scope="col">${e(each ? time(c.start) : c.version)}<small>${each ? e(c.version) : ranOf(c.batches)}</small></th>`).join('')}</tr></thead><tbody>${s.questions.map((q) => compareRow(q, cols)).join('')}</tbody></table></div>
+ <p class="hint">点题目，看每条标准的结果。点成绩，看当时的回答和判分依据。</p>
+ ${records}`
   );
 }
-async function saveComparison() {
-  const cols = columns();
-  await Promise.all(cols.map(snapshot));
-  const rows = matrix(cols).filter((r) => r.flags[filter]);
-  const csv = [
-    [
-      '题号',
-      '题目',
-      '完整题面',
-      '评分项',
-      '评分标准',
-      ...cols.flatMap((b, i) =>
-        ['判定', '依据', 'Trace 事件'].map((k) => [i + 1, b.version, b.id, k].join(' ')),
-      ),
-    ],
+// 每次评测一列，方便用 Excel 自己比。
+function saveComparison() {
+  const s = suite(),
+    cols = columnsOf(
+      batchesOf(s).filter((b) => b.agent.id === current(s).agent.id),
+      true,
+    );
+  const rows = [
+    ['题号', '题目', '编号', '标准', ...cols.flatMap((c) => [`${c.version} ${time(c.start)}`, '裁判的依据'])],
   ];
-  const details = await Promise.all(cols.map((b) => api('detail', { id: b.id })));
-  for (const t of rows) {
-    const q = t.q;
-    for (const rule of [{ id: '', text: q.success }, ...lineItems(q)]) {
-      csv.push([
-        q.id,
-        q.name,
-        [q.context, ...q.turns].filter(Boolean).join('\n'),
-        rule.id || '任务',
-        rule.text,
-        ...cols.flatMap((b, i) => {
-          const r = t.cells.get(b.id);
-          if (!r) return ['未选此题', '', ''];
-          const item = r.grade?.items[rule.id],
-            lr = details[i].rows.find((v) => v.id === r.id);
-          if (rule.id)
-            return item
-              ? [
-                  [
-                    ['未满足', '满足'],
-                    ['未触发', '触发'],
-                    ['无问题', '有问题'],
-                  ][rule.j][item[0]],
-                  item[1],
-                  '',
-                ]
-              : ['未计分', '', ''];
-          return [
-            r.grade ? (r.grade.pass ? '成功' : '未通过') : '未完成',
-            r.error || [...(r.grade?.failed || []), ...(r.grade?.quality || [])].join(' '),
-            lr.trace.map((e) => e.title + ' ' + ms(e.ms)).join('\n'),
-          ];
+  for (const q of s.questions) {
+    const runs = cols.map((c) => runsOf(q, c.batches)[0]);
+    rows.push([
+      ...[q.id, q.name, '', q.success],
+      ...runs.flatMap((x) => [
+        !x ? '没跑' : !x.r.grade ? '没判完' : x.r.grade.pass ? '及格' : '不及格',
+        x && !x.same ? '当时用的是旧标准' : '',
+      ]),
+    ]);
+    for (const { id, text } of indexedRules(q))
+      rows.push([
+        ...[q.id, q.name, id, text],
+        ...runs.flatMap((x) => {
+          const item = x?.same && x.r.grade?.items[id];
+          return item ? [verdictWords[id[0]][item[0]], item[1]] : ['', ''];
         }),
       ]);
-    }
   }
-  download('评镜-对照表-' + bid + '.csv', csvText(csv), 'text/csv');
+  download(`评镜-对比表-${s.name}.csv`, csvText(rows), 'text/csv');
 }
 
-// 在旧服务完成正在运行的任务前，页面可按已选次数串行发起独立批次。
-const queueKey = 'pingjing:remaining';
-let checking = false;
-function pending() {
-  try {
-    return JSON.parse(sessionStorage.getItem(queueKey) || 'null');
-  } catch {
-    return null;
-  }
-}
-function rememberQueue(q) {
-  if (q) sessionStorage.setItem(queueKey, JSON.stringify(q));
-  else sessionStorage.removeItem(queueKey);
-}
-async function advance() {
-  const job = pending();
-  if (!job || checking) return;
-  const tail = state.batches.find((b) => b.id === job.ids.at(-1));
-  if (!tail || live(tail)) return;
-  if (tail.status !== 'done' || job.ids.length >= job.request.repeat) {
-    rememberQueue(null);
-    return;
-  }
-  checking = true;
-  // 提交前清除队列，避免连接丢失或刷新后重复消耗额度。
-  try {
-    rememberQueue(null);
-    const next = await api('run', { ...job.request, repeat: 1 });
-    const tracking = job.ids.includes(bid);
-    job.ids.push(next.id);
-    if (job.ids.length < job.request.repeat) rememberQueue(job);
-    if (tracking) {
-      bid = next.id;
-      compare = job.ids.slice(0, -1);
-    }
-    await sync();
-  } catch (error) {
-    toast('后续评测未发起。' + error.message);
-  } finally {
-    checking = false;
-  }
-}
-function tally() {
-  if (!$('repeat') || !$('tally')) return;
-  const n = document.querySelectorAll('#choose input:checked').length;
-  $('tally').textContent =
-    n + ' 道题 × ' + $('repeat').value + ' 次，共 ' + n * Number($('repeat').value) + ' 次作答';
-}
-function resetColumns() {
-  focusKey = '';
-  compare = null;
-  filter = 0;
-  unfold.clear();
-  promptsOpen.clear();
-}
-
-let runAgentId = '',
-  runSuiteId = '',
-  runChoices = new Map(),
-  diffOnly = false;
-function versionSelection() {
-  const agents = unique(state.batches.filter((b) => !isExam(b)).map((b) => b.agent.id));
-  if (!agents.includes(runAgentId)) runAgentId = agents[0];
-  const byAgent = state.batches.filter((b) => b.agent.id === runAgentId);
-  const suites = unique(byAgent.map((b) => b.suite.id));
-  if (!suites.includes(runSuiteId)) runSuiteId = suites[0];
-  const batches = byAgent.filter((b) => b.suite.id === runSuiteId);
-  const versions = unique([...batches].reverse().map((b) => b.version));
-  const groups = versions.map((v) => batches.filter((b) => b.version === v));
-  const cols = groups.map((group) => group.find((b) => b.id === runChoices.get(bKey(group[0]))) || group[0]);
-  return { agents, suites, byAgent, groups, cols };
-}
-function bKey(b) {
-  return JSON.stringify([b.agent.id, b.suite.id, b.version]);
-}
-function runs() {
-  const { agents, suites, byAgent, groups, cols } = versionSelection();
-  const { all, common, scores } = versionGrid(cols);
-  const metric = (name, fn) =>
-    `<tr><td>${name}</td>${cols.map((b, i) => `<td>${fn(b, i, stats(b))}</td>`).join('')}</tr>`;
-  function changes(b, i) {
-    if (!i || !common.length) return '';
-    return [true, false]
-      .map((pass) => {
-        const ids = common
-          .filter((t) => t.cells.get(cols[0].id).grade.pass !== pass && t.cells.get(b.id).grade.pass === pass)
-          .map((t) => t.id);
-        return ids.length
-          ? tag((pass ? '转为通过 ' : '转为未通过 ') + ids.join('、'), pass ? 'good' : 'bad')
-          : '';
-      })
-      .join(' ');
-  }
-  const headers = cols
-    .map(
-      (b, i) => `<th scope="col"><div class="split"><strong>${e(b.version)}</strong>${status(b)}</div>
- <small>${e(b.model)}　·　题集 R${b.suite.rev}</small>
- ${select(
-   'vBatch' + i,
-   groups[i].map((t) => [t.id, time(t.start) + ' · ' + t.rows.length + ' 题 · ' + t.id.slice(0, 5)]),
-   b.id,
- )}</th>`,
-    )
-    .join('');
-  const grid = all
-    .map((t) => {
-      const grades = cols.map((b) => t.cells.get(b.id)?.grade);
-      const diff =
-        unique(grades.filter(Boolean).map((g) => JSON.stringify([g.failed, g.quality]))).length > 1;
-      if (diffOnly && !diff) return '';
-      const changed = all.some((o) => o.id === t.id && o.key !== t.key);
-      return `<tr class="vquestion"><td><div class="flex"><b class="tagid">${t.id}</b>${changed ? tag('题面或规则有变', 'warn') : diff ? tag('差异', 'warn') : ''}</div>${e(t.name)}</td>${cols
-        .map((b, i) => {
-          const r = t.cells.get(b.id),
-            g = grades[i];
-          if (!r) return '<td class="sub">未选此题</td>';
-          const token = b.id + '@' + r.id;
-          return `<td><div class="split"><button class="plainMark" data-act="evidence" data-id="${token}">${g ? tag(g.pass ? '✓ 通过' : g.veto ? '一票否决' : '未通过', g.pass ? 'good' : 'bad') : tag({ error: '中断', stopped: '已停止', queued: '待执行', running: '生成中', judging: '判分中' }[r.state] || '未完成')}${g ? [...g.failed.map((k) => tag(k, 'bad')), ...g.quality.map((k) => tag(k, 'warn'))].join('') : ''}</button>${btn('trace', b.legacy ? '对话' : 'Trace', '', 'text slim', token)}</div></td>`;
-        })
-        .join('')}</tr>`;
-    })
-    .join('');
+// —— 一道题 ——
+function answersTab(q) {
+  const context = extraContext(q);
   return (
-    head(
-      '评测批次',
-      '每列默认展示该版本最近的批次，可在列头切换。通过率变化与转为通过、未通过的题目均以最左列为基准。',
-      cols.length <= 6 ? btn('crossReport', '逐条对照评分标准', 'chart') : '',
-    ) +
-    `<div class="box reporttable"><div class="split matrixbar"><div class="flex grow"><b>版本对比</b>${select(
-      'vAgent',
-      agents.map((id) => [id, state.batches.find((b) => b.agent.id === id).agent.name]),
-      runAgentId,
-    )}
- ${select(
-   'vSuite',
-   suites.map((id) => [id, byAgent.find((b) => b.suite.id === id).suite.name]),
-   runSuiteId,
- )}</div>${tag(cols.length + ' 个版本 · ' + groups.flat().length + ' 个批次')}</div>
- <div id="matrixscroll" class="vscroll"><table class="vgrid" style="--vn:${cols.length}"><colgroup><col class="vname">${cols.map(() => '<col>').join('')}</colgroup>
- <thead><tr><th>版本 / 批次<small>按版本首次运行时间排序</small></th>${headers}</tr></thead>
- <tbody>
- ${metric('<b>共同题通过率</b><small>各列均已评分 · ' + common.length + ' 题</small>', (b, i) => {
-   const n = common.length,
-     p = scores[i],
-     delta = n ? Number((((p - scores[0]) * 100) / n).toFixed(1)) : 0;
-   return `<div class="flex"><strong class="vscore">${pct(p, n)}</strong>${n ? tag(p + ' / ' + n) : ''}${n && i ? tag(delta === 0 ? '持平' : (delta > 0 ? '+' : '') + delta + ' 个百分点', delta > 0 ? 'good' : delta < 0 ? 'bad' : '') : ''}</div><div class="track"><i style="width:${n ? (p / n) * 100 : 0}%"></i></div>${changes(b, i)}`;
- })}
- ${metric('已评分 / 本批题数', (b, i, x) => x.d + ' / ' + x.n)}
- ${metric('本批通过率', (b, i, x) => pct(x.p, x.d) + '　' + x.p + ' 题通过')}
- ${metric('一票否决 / 有小毛病', (b, i, x) => (x.d ? x.v + ' 题 / ' + x.q + ' 题' : '—'))}
- ${metric(tabs('vFilter', ['全部题目', '仅看差异'], +diffOnly), (b) => btn('singleReport', '本批报告', 'open', 'text slim', b.id))}
- ${grid || `<tr><td colspan="${cols.length + 1}" class="sub">暂无判分差异</td></tr>`}
- </tbody></table></div></div>
- <p class="sub gap">共同题按题号、题面、背景与评分标准匹配，变化相对最左列计算。点击判定查看证据，Q 表示不影响及格的小毛病。</p>`
+    (context
+      ? `<details class="context"><summary>前面已经定下的</summary><p class="pre">${e(q.context)}</p></details>`
+      : '') +
+    q.turns
+      .map(
+        (x, i) =>
+          `<div class="turn"><div class="label"><span class="grow">用户说${q.turns.length > 1 ? ' · 第 ' + (i + 1) + ' 轮' : ''}</span>${iconBtn('copy', '复制', 'copy', i)}</div><div class="said pre">${e(x)}</div>${q.answers?.[i] ? `<div class="label">标准答案</div><div class="card md">${rich(q.answers[i])}</div>` : ''}</div>`,
+      )
+      .join('') +
+    (q.answers?.some(Boolean)
+      ? '<p class="hint">AI 不用答得一字不差，意思到了就行。</p>'
+      : `<div class="notice">这道题还没有标准答案。${btn('edit', '去写', 'edit')}</div>`)
   );
 }
-
-const ruleNames = [titles.M, titles.V, titles.Q],
-  polarity = [ruleHints.M, ruleHints.V, ruleHints.Q];
-// misses 是 { total: 跑过几次, 编号: 出问题几次 }，只在「答案与打分」页用。flips 是人工改判过的编号，只在评测日志里用。
-function rubric(q, g, { editable = false, misses = null, flips = null } = {}) {
-  const source = ({ why, from } = {}) =>
-    (why ? '<small>为什么：' + e(why) + '</small>' : '') +
-    (from ? '<small>出自：' + e(from) + '</small>' : '');
-  return ['m', 'v', 'b']
-    .map(
-      (k, j) =>
-        `<div class="border"><div class="flex"><h3>${ruleNames[j]}</h3>${tag(polarity[j], ['good', 'bad', 'warn'][j])}</div>${q[
-          k
-        ]
-          .map((text, i) => {
-            const key = 'MVQ'[j] + (i + 1),
-              item = g?.items[key],
-              hit = item?.[0],
-              bad = isBad(key, hit);
-            return `<div class="rule"><span class="tagid">${key}</span><p>${e(text)}${item ? '<small>' + e(item[1]) + '</small>' : ''}${editable || misses ? source(q.basis?.[text]) : ''}</p>${editable ? btn('manageRules', '编辑', 'edit', 'text slim', key) : ''}${
-              item
-                ? tag(verdictWords[key[0]][hit], bad ? (j === 2 ? 'warn' : 'bad') : 'good')
-                : misses?.[key]
-                  ? tag(
-                      `${misses.total} 次里 ${misses[key]} 次${['没做到', '碰了', '有'][j]}`,
-                      j === 2 ? 'warn' : 'bad',
-                    )
-                  : ''
-            }${item && flips ? btn('flip', flips.includes(key) ? '撤回改判' : '判错了', '', 'text slim', key) : ''}</div>`;
-          })
-          .join('')}</div>`,
-    )
-    .join('');
+function judgeRow(q) {
+  if (scratch || !q.answers?.some(Boolean)) return '';
+  const x = examOf(q),
+    g = x?.r.grade;
+  const text = !x
+    ? '还没考过。先拿标准答案让裁判判一遍，判及格了，AI 的分数才可信。'
+    : g.pass
+      ? `${time(x.b.start)} 拿标准答案考过，判了及格。${g.quality.length ? '但挑出了小毛病 ' + g.quality.join('、') + '。' : ''}`
+      : `${time(x.b.start)} 拿标准答案考，却判了不及格（${g.failed.join('、')}）。先改标准或答案，AI 的分数先别信。`;
+  return `<div class="row foot"><b>裁判准不准</b><span class="sub grow">${text}</span>${x ? btn('evidence', '看判分', '', 'text', x.b.id + '@' + q.id) : ''}${g?.pass ? '' : btn('calibrate', '考一考裁判', 'check')}</div>`;
+}
+function scoringTab(q) {
+  const runs = fair(runsOf(q)),
+    misses = missesOf(runs);
+  const line = ({ id, text }) => {
+    const { why, from } = q.basis?.[text] || {},
+      n = misses[id];
+    return `<div class="row rule"><span class="tagid">${id}</span><div class="grow"><p>${e(text)}</p>${reasons && why ? `<p class="sub">为什么：${e(why)}</p>` : ''}${reasons && from ? `<p class="sub">出自：${e(from)}</p>` : ''}</div>${n ? tag(`${runs.length} 次里 ${n} 次${verdictWords[id[0]][+(id[0] !== 'M')]}`, id[0] === 'Q' ? 'warn' : 'bad') : ''}</div>`;
+  };
+  const refs = (q.refs || []).filter(([, url]) => /^https:\/\//.test(url));
+  return (
+    `<div class="split"><p class="lead">「必须做到」全做到，「绝对不能」一条没碰，就及格。</p><div class="flex">${q.basis ? btn('reasons', reasons ? '收起理由' : '看每条的理由', '', 'text') : ''}${btn('guide', '标准怎么来的', '', 'text')}</div></div>
+ <div class="card">${Object.keys(ruleTypes)
+   .map(
+     (p) =>
+       `<div class="row group"><b>${titles[p]}</b><span class="sub">${ruleHints[p]}</span></div>` +
+       indexedRules(q)
+         .filter((x) => x.id[0] === p)
+         .map(line)
+         .join(''),
+   )
+   .join('')}
+ ${q.note ? `<div class="row foot"><b>判分时注意</b><span class="sub grow">${e(q.note)}</span></div>` : ''}${judgeRow(q)}</div>` +
+    (runs.length ? `<p class="hint">右边的次数，是「${e(whoName(current(suite())))}」跑 ${runs.length} 次的情况。</p>` : '') +
+    (refs.length
+      ? `<p class="hint">业务原文：${refs.map(([name, url]) => `<a href="${e(url)}" target="_blank" rel="noreferrer">${e(name)}</a>`).join('　')}</p>`
+      : '')
+  );
+}
+function recordsTab(q, all) {
+  if (!all.length)
+    return `<div class="notice">这道题还没评测过。${btn('runOne', '现在评测', 'play')}</div>`;
+  return `<div class="card">${all
+    .map(({ b, r, same }) => {
+      const g = r.grade,
+        bad = g ? [...g.failed, ...g.quality] : [];
+      return `<button type="button" class="row line" data-act="evidence" data-id="${b.id}@${e(q.id)}"><span class="when">${time(b.start)}</span><span class="grow">${e(whoName(b))}</span>${same ? '' : tag('旧标准')}${r.review?.flips.length ? tag('人改判过') : ''}${bad.length ? `<small>${bad.join('、')}</small>` : ''}${g ? tag(g.pass ? '及格' : '不及格', g.pass ? 'good' : 'bad') : tag(doing[r.state] || '没判完', live(b) ? 'live' : '')}${ico('arrow', 14)}</button>`;
+    })
+    .join('')}</div><p class="hint">点一行，看 AI 当时怎么答的、裁判为什么这么判。</p>`;
+}
+function questionPage() {
+  const s = suite(),
+    q = question(),
+    x = levelFor(q),
+    all = runsOf(
+      q,
+      batchesOf(s).filter((b) => !isExam(b)),
+    ),
+    at = scratch ? Math.min(tab, 1) : tab;
+  const more = menu('更多', [btn('flow', '看流程图', 'list'), btn('remove', '删掉这道题', 'close', 'danger')]);
+  const tools = scratch
+    ? btn('edit', '编辑', 'edit') + more
+    : btn('exportOne', '分享', 'share') +
+      btn('edit', '编辑', 'edit') +
+      more +
+      btn('runOne', '评测这道题', 'play', 'primary');
+  return (
+    bar([s.name, q.id], tools) +
+    (scratch
+      ? `<div class="notice split"><span>这是 AI 刚出的题，还没保存。标准答案要你来补。</span><span class="flex">${btn('discard', '不要了')}${btn('commit', '保存这套题', 'check', 'primary')}</span></div>`
+      : '') +
+    `<div class="tile">${e(q.id)}</div><div class="title"><h1>${e(q.name)}</h1>${scratch ? '' : `<span title="${x.hint}">${tag(x.name, x.tone)}</span>`}</div><p class="lead">${e(q.success)}</p>
+ ${tabs('tab', ['题目和答案', '怎么打分', ...(scratch ? [] : ['评测记录 · ' + all.length])], at)}
+ <div class="panel">${[() => answersTab(q), () => scoringTab(q), () => recordsTab(q, all)][at]()}</div>`
+  );
 }
 function map(qs, q) {
   const clip = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
   const t = (x, y, s, c = '') => `<text x="${x}" y="${y}" text-anchor="middle" class="${c}">${e(s)}</text>`;
   const line = (x, y, X, Y) =>
-    `<path d="M${x} ${y} L${X} ${Y}" stroke="#8da3b5" stroke-width="1.5" marker-end="url(#arrow)"/>`;
+    `<path d="M${x} ${y} L${X} ${Y}" stroke="#b5b5b5" stroke-width="1.5" marker-end="url(#arrow)"/>`;
   const box = (a, x, y, w) =>
     `<g tabindex="0" role="button" aria-label="${a.id}" data-act="choose" data-id="${a.id}" class="click ${a.id === q.id ? 'active' : ''}"><title>${e(a.name)}</title><rect x="${x}" y="${y}" rx="8" width="${w}" height="51" class="node"/>${t(x + w / 2, y + 21, a.id + '  ' + clip(a.branch === '主线' ? a.node : a.action, 7))}${t(x + w / 2, y + 40, a.branch === '主线' ? '全流程' : clip(a.rejoin, 9), 'tip')}</g>`;
   let s = box(qs[0], 2, 2, 164),
@@ -668,190 +438,48 @@ function map(qs, q) {
     t(100, y + 19, next, 'tip') +
     `<rect x="2" y="${y + 30}" width="164" height="37" rx="8" class="end"/>` +
     t(84, y + 53, clip(qs[0].rejoin, 11));
-  return `<svg class="map" viewBox="0 0 330 ${y + 71}"><defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#8da3b5"/></marker></defs>${s}</svg>`;
+  return `<svg class="map" viewBox="0 0 330 ${y + 71}"><defs><marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" fill="#b5b5b5"/></marker></defs>${s}</svg>`;
 }
-function prompt(q, open = false) {
-  return (
-    ((open ? extraContext(q) : q.context)
-      ? `<details class="prompt" ${q.context.length < 300 ? 'open' : ''}><summary>已有项目背景</summary><p class="pre">${e(q.context)}</p></details>`
-      : '') +
-    q.turns
-      .map(
-        (x, i) =>
-          `<div class="prompt"><div class="split"><small>第 ${i + 1} 轮 · 用户输入</small>${btn('copy', '复制', 'copy', 'text small', i)}</div><div class="pre">${e(x)}</div></div>${q.answers?.[i] ? `<details class="ideal" ${open || q.answers[i].length < 900 ? 'open' : ''}><summary>标准答案</summary><div class="md">${rich(q.answers[i])}</div></details>` : ''}`,
-      )
-      .join('')
+function showFlow() {
+  const s = suite(),
+    q = question(),
+    flows = unique(s.questions.map((t) => JSON.stringify([t.scenario, t.flow]))),
+    list = s.questions.filter((t) => sameFlow(t, q));
+  modal(
+    '流程图',
+    `${flows.length > 1 ? select('flowPick', flows.map((f) => [f, unique(JSON.parse(f)).join(' / ')]), JSON.stringify([q.scenario, q.flow]), '选流程') : ''}<p class="hint">往下是主线，往右是分支。点一格，看那道题。</p>${map(list, q)}`,
+    btn('svg', '下载图片', 'down') + (scratch ? '' : btn('runFlow', `评测这条流程 · ${list.length} 道`, 'play', 'primary')),
   );
-}
-function refLinks(q) {
-  const list = (q.refs || []).filter(([, url]) => /^https:\/\//.test(url));
-  return list.length
-    ? `<p class="sub gap">出题参考的业务原文　${list.map(([name, url]) => `<a href="${e(url)}" target="_blank" rel="noreferrer">${e(name)}</a>`).join('　')}</p>`
-    : '';
 }
 function showGuide() {
   modal('评分标准怎么看、怎么来的', `<div class="md guide">${guideHTML(question())}</div>`);
 }
-// 这道题的历次评测，最近的在前。same 表示当时的题目和标准跟现在一样。
-// 不传 want 时看当前选中的被测对象和版本。
-function historyOf(s, q, want = scopeOf(s)) {
-  return state.batches
-    .filter((b) => b.suite.id === s.id && want(b))
-    .flatMap((b) =>
-      b.rows
-        .filter((r) => r.id === q.id)
-        .map((r) => ({ b, r, same: r.signature === state.signatures?.[s.id]?.[q.id] })),
-    );
-}
-const scopeKey = (b, all) => JSON.stringify([b.agent.id, all ? '' : b.version]);
-function scopes(s) {
-  const list = state.batches.filter((b) => b.suite.id === s.id && !isExam(b)),
-    out = new Map();
-  for (const b of list) {
-    out.set(scopeKey(b), b.agent.name + ' · ' + b.version);
-    const versions = unique(list.filter((t) => t.agent.id === b.agent.id).map((t) => t.version));
-    if (versions.length > 1) out.set(scopeKey(b, true), b.agent.name + ' · 全部版本');
-  }
-  return [...out];
-}
-// 默认看最近一次跑过大半题的那个版本。混着看旧版本，会看不出现在到底行不行。
-function currentScope(s) {
-  if (scopes(s).some(([k]) => k === scope)) return scope;
-  const list = state.batches.filter((b) => b.suite.id === s.id && !isExam(b)),
-    main = list.find((b) => b.rows.filter((r) => r.grade).length * 2 >= s.questions.length) || list[0];
-  return main ? scopeKey(main) : '';
-}
-function scopeOf(s) {
-  const key = currentScope(s);
-  return (b) => !isExam(b) && [scopeKey(b), scopeKey(b, true)].includes(key);
-}
-// 这道题最近一次考裁判的结果。题目、标准或标准答案改过，就要重考。
-function examOf(s, q) {
-  return historyOf(s, q, isExam).find((x) => x.same && x.r.grade && !x.r.outdated);
-}
-const runLabel = (b) =>
-  b.agent.name + ' · ' + b.version + (b.model && !b.version.endsWith(b.model) ? ' · ' + b.model : '');
-// 把每道题归到一类，直接回答「够不够用」。只跑一两次可能是碰巧，单独列出来，不下结论。
-function standing(s) {
-  const groups = [
-    ['稳定及格', 'good', '至少跑过 3 次，次次及格'],
-    ['时好时坏', 'warn', '有时及格，有时不及格'],
-    ['一次都没及格', 'bad', '最该先改的'],
-    ['跑得太少', '', '不到 3 次，说不准'],
-    ['还没跑过', '', '包括改了标准后没重跑的'],
-  ].map(([name, tone, hint]) => ({ name, tone, hint, ids: [] }));
-  for (const q of s.questions) {
-    const runs = historyOf(s, q).filter((x) => x.same && x.r.grade),
-      n = runs.filter((x) => x.r.grade.pass).length;
-    groups[!runs.length ? 4 : runs.length < 3 ? 3 : !n ? 2 : n < runs.length ? 1 : 0].ids.push(q.id);
-  }
-  return groups.filter((x) => x.ids.length);
-}
-function examNote(s, q) {
-  const exam = examOf(s, q);
-  if (!q.answers?.some(Boolean)) return '';
-  if (!exam)
-    return `<div class="notice amber split"><span><b>这把尺子还没验过　</b>先拿标准答案让裁判判一遍。标准答案都不及格的话，AI 的分数也不能信。</span>${btn('calibrate', '考一考裁判', 'check', 'slim')}</div>`;
-  const { b, r } = exam,
-    look = btn('evidence', '看判分', '', 'text slim', b.id + '@' + r.id);
-  return r.grade.pass
-    ? `<div class="notice split"><span><b>这把尺子验过了　</b>${time(b.start)} 拿标准答案让裁判判过，及格。${r.grade.quality.length ? '但裁判认为标准答案有小毛病：' + r.grade.quality.join('、') + '。' : ''}</span>${look}</div>`
-    : `<div class="notice amber split"><span><b>这把尺子有问题　</b>${time(b.start)} 拿标准答案让裁判判，也不及格（${r.grade.failed.join('、')}）。先改这道题的标准或标准答案，AI 的分数先别信。</span>${look}</div>`;
+// 拿标准答案考裁判，最近一次还算数的结果。题目、标准或标准答案改过，就要重考。
+function examOf(q) {
+  return fair(runsOf(q, batchesOf(suite()).filter(isExam))).find((x) => !x.r.outdated);
 }
 function showCalibrate() {
-  const s = suite(),
-    ready = s.questions.filter((q) => q.answers?.some(Boolean)).length,
-    left = s.questions.filter((q) => q.answers?.some(Boolean) && !examOf(s, q)).length;
+  const all = suite().questions.filter((q) => q.answers?.some(Boolean)),
+    left = all.filter((q) => !examOf(q)).length;
   modal(
     '考一考裁判',
-    `<p>把标准答案当成 AI 的回答交给裁判。标准答案应该判及格。不及格，说明题目、标准或标准答案有问题，要先改。</p>
+    `<p>把标准答案当成 AI 的回答，交给裁判判一遍。应该判及格。不及格，说明题目、标准或答案有问题，要先改。</p>
  <label class="field">考哪些题${select(
    'examScope',
    [
-     ['one', '只考这道题：' + question().id],
-     ...(left ? [['left', '还没考过的 ' + left + ' 道']] : []),
-     ['all', '整套 ' + ready + ' 道'],
+     ['one', '只考这道：' + question().id],
+     ...(left ? [['left', `还没考过的 ${left} 道`]] : []),
+     ['all', `整套 ${all.length} 道`],
    ],
    'one',
- )}</label><div class="notice">每道题调用一次裁判（${e(state.engine)}），会用掉一点额度。</div>`,
+ )}</label><p class="hint">每道题调用一次 ${e(state.engine)}，会用掉一点额度。</p>`,
     btn('close', '取消') + btn('startExam', '开始', 'play', 'primary'),
   );
 }
-function runLine({ b, r, same }, q, open) {
-  const g = r.grade,
-    token = b.id + '@' + r.id,
-    rules = same ? Object.fromEntries(indexedRules(q).map((x) => [x.id, x.text])) : {};
-  const bad = g ? [...g.failed, ...g.quality] : [];
-  const waiting = { queued: '还没轮到', running: 'AI 正在回答', judging: '正在判分', stopped: '已停止' };
-  return `<details class="runline" ${open ? 'open' : ''}><summary>${g ? tag(g.pass ? '及格' : '不及格', g.pass ? 'good' : 'bad') : tag(waiting[r.state] || '中断', 'warn')}<b>${time(b.start)}</b><span class="sub grow">${e(runLabel(b))}</span>${same ? '' : tag('当时用的是旧标准')}${r.review ? tag(r.review.flips.length ? '人工改判过' : '人核对过') : ''}${bad.map((k) => tag(k, k[0] === 'Q' ? 'warn' : 'bad')).join('')}</summary>
- <p>${g ? e(explainGrade(g)) : e(r.error || '这一次没有判分。')}</p>
- ${bad.map((k) => `<div class="gapline">${tag(k + ' ' + (k[0] === 'Q' ? '有这个毛病' : verdictWords[k[0]][g.items[k][0]]), k[0] === 'Q' ? 'warn' : 'bad')}<div>${rules[k] ? '<p>标准：' + e(rules[k]) + '</p>' : ''}<p class="sub">裁判的依据：${e(g.items[k][1])}</p></div></div>`).join('')}
- <div class="flex">${btn('output', '对照标准答案', 'list', 'slim', token)}${btn('evidence', '逐条判分', 'rules', 'slim', token)}${btn('trace', b.legacy ? '当时的对话' : '每一步记录 · ' + r.steps + ' 步', 'run', 'slim', token)}</div></details>`;
-}
-function answersPage() {
-  const s = suite(),
-    q = question(),
-    runs = historyOf(s, q),
-    options = scopes(s),
-    checked = runs.filter((x) => x.same && x.r.grade && x.r.review),
-    graded = runs.filter((x) => x.same && x.r.grade),
-    passed = graded.filter((x) => x.r.grade.pass).length;
-  const misses = { total: graded.length };
-  for (const { r } of graded)
-    for (const k of [...r.grade.failed, ...r.grade.quality]) misses[k] = (misses[k] || 0) + 1;
-  const brief = (t) => {
-    const all = historyOf(s, t).filter((x) => x.r.grade),
-      now = all.filter((x) => x.same);
-    if (now.length) return `跑过 ${now.length} 次，及格 ${now.filter((x) => x.r.grade.pass).length} 次`;
-    return all.length ? '改了标准后还没跑过' : '还没跑过';
-  };
-  const list = s.questions
-    .map(
-      (t) =>
-        `<button data-act="choose" data-id="${e(t.id)}" aria-pressed="${t.id === q.id}"><span class="tagid">${e(t.id)}</span><span><b>${e(t.name)}</b><small>${brief(t)}${examOf(s, t)?.r.grade.pass === false ? '　' + tag('尺子有问题', 'bad') : ''}</small></span></button>`,
-    )
-    .join('');
-  const rulings = checked.flatMap((x) => Object.keys(x.r.grade.items)).length,
-    wrong = checked.flatMap((x) => x.r.review.flips).length;
-  const summary = graded.length
-    ? `按现在的标准跑过 <b>${graded.length}</b> 次，及格 <b>${passed}</b> 次。${checked.length ? `人核对过 ${checked.length} 次，裁判的 ${rulings} 条判断里判对了 ${rulings - wrong} 条。` : '还没有人核对过裁判判得对不对。'}`
-    : runs.length
-      ? '标准改过以后，还没有重新跑过。下面是旧标准的记录，只能参考。'
-      : '这道题还没跑过，所以没有 AI 的回答可以对照。';
-  return (
-    head(
-      '答案与打分',
-      '每道题的标准答案、打分规则和历次评测，都在这一页。',
-      btn('exportOne', '分享这道题', 'down') + btn('exportSuite', '分享整套题', 'down', 'primary'),
-    ) +
-    `<div class="box pad howto"><b>一道题是怎么评出来的</b><ol>${evalSteps.map(([name, text]) => `<li><b>${name}</b><span>${text}</span></li>`).join('')}</ol></div>
- ${
-   options.length
-     ? `<div class="box pad space standing"><div class="split"><b>够不够用，看这里</b><label>看谁的成绩　${select('scope', options, currentScope(s))}</label></div>${standing(
-         s,
-       )
-         .map(
-           (x) =>
-             `<div class="flex">${tag(x.name + ' ' + x.ids.length, x.tone)}<b>${x.ids.map((id) => btn('choose', id, '', 'text slim', id)).join('')}</b><small>${x.hint}</small></div>`,
-         )
-         .join('')}</div>`
-     : ''
- }
- <div class="suite answers"><div class="box qlist"><label>题集${select(
-   'suite',
-   state.suites.map((x) => [x.id, x.name + ' · ' + x.questions.length + ' 题']),
-   s.id,
- )}</label>${list}</div>
- <div><div class="box pad"><div class="flex">${tag(q.id, 'good')}<h2>${e(q.name)}</h2></div><div class="successbox"><b>这道题要做到什么　</b>${e(q.success)}</div>
- <h3 class="part">题目和标准答案</h3>${prompt(q, true)}${q.answers?.some(Boolean) ? '<p class="sub gap">AI 的回答不用和标准答案一字不差，意思到了就行。</p>' : `<div class="notice amber">这道题还没写标准答案。</div>${btn('edit', '去写标准答案', 'edit', 'slim')}`}</div>
- <div class="box pad space"><div class="split"><h3 class="part">怎么打分</h3>${btn('guide', '标准怎么看、怎么来的', '', 'text slim')}</div><p>「必须做到」全做到了，「绝对不能」一条没碰，就及格。「小毛病」只记录。</p>${examNote(s, q)}${rubric(q, null, { misses })}${q.note ? `<p class="notice"><b>判分时注意　</b>${e(q.note)}</p>` : ''}${refLinks(q)}</div>
- <div class="box pad space"><div class="split"><h3 class="part">评测过程</h3>${btn('runOne', '评测这道题', 'play', 'slim')}</div><p>${summary}</p>${runs.map((x, i) => runLine(x, q, i === 0)).join('')}</div></div></div>`
-  );
-}
-// 导出时附上的真实判分：每道题取最近一次、标准和现在一样的那次。
+// 分享时附上的真实判分：每道题取最近一次、标准和现在一样的那次。
 async function latestRuns(s) {
   const picks = s.questions.flatMap((q) => {
-    const hit = historyOf(s, q).find((x) => x.same && x.r.grade);
+    const hit = fair(runsOf(q))[0];
     return hit ? [[q.id, hit.b.id]] : [];
   });
   const details = await Promise.all(unique(picks.map(([, id]) => id)).map((id) => api('detail', { id })));
@@ -859,47 +487,43 @@ async function latestRuns(s) {
     picks.map(([key, id]) => {
       const b = details.find((x) => x.id === id),
         r = b.rows.find((x) => x.id === key);
-      return [key, { label: runLabel(b), at: b.start, answers: r.answers, grade: r.grade }];
+      return [key, { label: whoName(b), at: b.start, answers: r.answers, grade: r.grade }];
     }),
   );
 }
 function showExport(one = false) {
   const s = suite(),
     q = question(),
-    ran = s.id ? s.questions.filter((t) => historyOf(s, t).some((x) => x.same && x.r.grade)).length : 0,
-    scenes = unique(s.questions.map((q) => q.scenario));
+    qs = one ? [q] : s.questions,
+    ran = qs.filter((t) => fair(runsOf(t)).length).length,
+    scenes = unique(s.questions.map((t) => t.scenario));
   modal(
-    one ? '分享这道题' : page === 'answers' ? '分享整套题' : '导出评测集',
-    `<p class="sub gap">${e(s.name)} · ${s.questions.length} 道题 · ${s.questions.filter((q) => q.answers?.some(Boolean)).length} 道有标准答案</p>
- <label class="field">格式${select(
-   'exportType',
-   [
-     ['html', 'HTML 网页 · 双击就能看，适合发给别人'],
-     ['csv', 'CSV 表格 · 用 Excel 打开，适合逐条打分'],
-   ],
-   'html',
- )}</label>
- <label class="field">内容${select(
+    one ? '分享这道题' : '分享整套题',
+    `<label class="field">做成什么${select(
+      'exportType',
+      [
+        ['html', '网页 · 双击就能看，适合发给别人'],
+        ['csv', '表格 · 用 Excel 打开，适合逐条打分'],
+      ],
+      'html',
+    )}</label>
+ <label class="field">放什么${select(
    'exportFull',
    [
-     ['1', '完整版 · 题目、标准答案、评分标准'],
-     ['', '只要题目 · 发给别人答题时用'],
+     ['1', '题目、标准答案、怎么打分'],
+     ['', '只放题目 · 发给别人答题时用'],
    ],
    '1',
  )}</label>
- <label class="field">范围${select(
-   'exportScene',
-   [
-     ['', '整套题'],
-     ...(scenes.length > 1 ? scenes.map((x) => ['s:' + x, '只导出场景：' + x]) : []),
-     ['q:' + q.id, '只导出这道题：' + q.id + ' ' + q.name],
-   ],
-   one ? 'q:' + q.id : '',
- )}</label>
- ${ran ? `<label class="check"><input id="exportRuns" type="checkbox" ${page === 'answers' ? 'checked' : ''}>附上最近一次真实判分（只对完整版有效。整套里有 ${ran} 道题跑过，会带上 AI 当时的回答和裁判写的依据）</label>` : ''}
- ${s.questions.some((q) => q.refs?.length) ? '<label class="check"><input id="exportLinks" type="checkbox">附上业务原文链接（只对完整版有效。链接可能是内部文档，发给外人前先确认）</label>' : ''}
- <div class="notice">不会带上内部调用记录和接口密钥。完整版的「出自哪里」可能提到业务文档和以往判分情况，发给外人前先看一眼。</div>`,
-    btn('close', '取消') + btn('saveExport', '导出', 'down', 'primary'),
+ ${
+   one || scenes.length < 2
+     ? `<input type="hidden" id="exportScene" value="${one ? 'q:' + e(q.id) : ''}">`
+     : `<label class="field">哪些题${select('exportScene', [['', `整套 ${qs.length} 道`], ...scenes.map((x) => ['s:' + x, x])], '')}</label>`
+ }
+ ${ran ? `<label class="check"><input id="exportRuns" type="checkbox" checked>带上最近一次真实判分当例子${one ? '' : `（${ran} 道题有）`}</label>` : ''}
+ ${qs.some((t) => t.refs?.length) ? '<label class="check"><input id="exportLinks" type="checkbox">带上业务原文链接（可能是内部文档）</label>' : ''}
+ <p class="hint">「出自哪里」可能提到业务文档，发给外人前先看一眼。文件里没有密钥和内部调用记录。</p>`,
+    btn('close', '取消') + btn('saveExport', '下载文件', 'down', 'primary'),
   );
 }
 async function saveExport() {
@@ -923,165 +547,107 @@ async function saveExport() {
   });
   download(suiteFile(part, full, type), text, 'text/' + type);
   dlg.close();
-  toast('已导出，可以直接把文件发给别人');
+  toast('已下载，可以直接发给别人');
 }
-function design() {
-  const s = suite(),
-    q = question(),
-    sc = unique(s.questions.map((t) => t.scenario)),
-    group = s.questions.filter((t) => t.scenario === q.scenario),
-    flows = unique(group.map((t) => t.flow)),
-    list = group.filter((t) => sameFlow(t, q));
-  const sceneCards = sc
-    .map((name, i) => {
-      const items = s.questions.filter((t) => t.scenario === name);
-      return `<button data-act="scene" data-id="${i}" aria-pressed="${name === q.scenario}"><span class="sceneidx">${String(i + 1).padStart(2, '0')}</span><span><b>${e(name)}</b><small>${unique(items.map((t) => t.flow)).length} 条流程　·　${items.length} 道题</small></span></button>`;
-    })
-    .join('');
+
+// —— 接入 AI ——
+function agentsPage() {
+  const kinds = { chat: 'OpenAI 兼容接口', json: 'HTTP 接口' };
+  const rows = state.agents.map((a) => {
+    const chips = a.endpoint
+      ? [kinds[a.kind], a.model, new URL(a.endpoint).host]
+      : a.id === 'yunfan'
+        ? ['直接跑云帆的源码']
+        : ['一段指令'];
+    return `<div class="row agent"><span class="tile small">${ico('bot', 18)}</span><div class="grow"><div class="flex"><b>${e(a.name)}</b>${a.ready === false ? tag('要补密钥', 'warn') : tag('可用', 'good')}</div><div class="chips">${chips
+      .filter(Boolean)
+      .map((x) => `<span class="chip">${e(x)}</span>`)
+      .join('')}</div></div>${a.endpoint ? btn('editConnection', '编辑', '', '', a.id) : ''}${btn('runAgent', '评测它', 'play', '', a.id)}</div>`;
+  });
   return (
-    head(
-      scratch ? '新题集预览' : '评测集',
-      '选择场景和流程，点击图中节点查看题目与评分标准。',
-      scratch
-        ? btn('discard', '放弃预览') + btn('commit', '保存为新题集', 'check', 'primary')
-        : btn('exportSuite', '导出评测集', 'down') + btn('new', 'AI 生成题集', 'gen', 'primary'),
-    ) +
-    `<div class="box scenehead"><div class="split"><div class="flex grow"><b>场景</b>${
-      scratch
-        ? `<input id="draftname" value="${e(s.name)}">`
-        : select(
-            'suite',
-            state.suites.map((s) => [s.id, s.name + ' · R' + s.rev]),
-            s.id,
-          )
-    }<small>共 ${sc.length} 个场景</small></div><div class="tools">${btn('findRules', '查找标准', 'search', 'slim')}${btn('addScene', '添加场景', 'plus', 'slim')}</div></div>
-    <div class="scenes">${sceneCards}</div>
-    <div class="split"><div class="flex grow"><b>流程</b>${select(
-      'flowPick',
-      flows.map((f) => [f, f]),
-      q.flow,
-    )}${btn('addFlow', '添加流程', 'plus', 'text slim')}</div>${scratch ? '' : btn('runFlow', '评测本流程 · ' + list.length + ' 题', 'play', 'slim')}</div></div>
-    <div class="suite space">
-    <div class="box flow"><div class="split"><b>流程图</b>${tag('主线 1 · 分支 ' + (list.length - 1))}${btn('svg', '导出', 'down', 'text')}</div>${map(list, q)}<div class="legend gap">向下为主线，向右为分支。点击节点切换题目。</div><div class="border flex">${btn('add', '添加分支题', 'plus', 'slim')}</div></div>
-    <div class="box pad"><div class="split"><div class="flex grow"><b>题目</b>${select(
-      'questionPick',
-      list.map((t) => [t.id, t.id + ' · ' + t.name]),
-      q.id,
-    )}</div><div class="tools">${btn('edit', '编辑题目', 'edit', 'slim')}${btn('manageRules', '管理标准', 'rules', 'slim')}${btn('generateRules', 'AI 梳理', 'gen', 'primary slim')}</div></div>
-    <div class="flex space">${tag(q.id, 'good')}<h2>${e(q.name)}</h2>${tag(types[q.mode])}</div><div class="successbox"><b>成功标准　</b>${e(q.success)}</div>
-    ${prompt(q)}
-    <div class="split space"><div class="flex"><h3>评分标准</h3>${tag(lineItems(q).length + ' 条')}${btn('guide', '标准怎么看、怎么来的', '', 'text slim')}</div><div class="tools">${btn('manageRules', '管理评分标准', 'edit', 'slim')}${btn('generateRules', 'AI 梳理标准', 'gen', 'text slim')}</div></div>${rubric(q, null, { editable: true })}${q.note ? `<p class="notice">${e(q.note)}</p>` : ''}${refLinks(q)}
-    <div class="split border">${q.branch !== '主线' || s.questions.length > list.length ? btn('remove', q.branch === '主线' ? (flows.length === 1 ? '删除场景' : '删除流程') : '删除此题', '', 'text danger') : ''}${scratch ? '' : btn('runOne', '单题评测', 'play', 'primary')}</div></div></div>`
-  );
-}
-function agents() {
-  return (
-    head(
-      'Agent 接入',
-      '连接已有 Agent 服务，或用一段指令让模型来扮演。',
-      btn('addAgent', '添加指令助手', 'plus') + btn('connect', '接入 Agent', 'plus', 'primary'),
-    ) +
-    `<div class="box pad"><div class="split"><div><h2>连接你的 Agent</h2><p class="sub gap">支持多轮对话。接入后可直接在「发起评测」中选择。</p></div></div>
-  <div class="connections">${['chat', 'json'].map((kind, i) => `<button data-act="connect" data-id="${kind}">${ico('agent', 24)}<span><b>${i ? 'HTTP JSON 接口' : 'OpenAI 兼容接口'}</b><small>${i ? '提交 input、messages 和 sessionId，自定义回答字段' : '填写对话接口地址、模型名和可选密钥'}</small></span>${ico('arrow')}</button>`).join('')}</div></div>
-  <div class="split space"><h3>已接入 · ${state.agents.length}</h3>${tag(state.engine + (auth ? ' 可用' : ' 没连上'), auth ? 'good' : 'warn')}</div>` +
-    state.agents
-      .map(
-        (a) =>
-          `<div class="box pad gap"><div class="split"><div class="flex"><span class="round">${ico('agent')}</span><h3>${e(a.name)}</h3>${tag(a.endpoint ? (a.kind === 'chat' ? 'OpenAI 兼容' : 'HTTP JSON') : a.id === 'yunfan' ? '工作台源码' : '指令助手')}${a.ready === false ? tag('请补填密钥', 'warn') : ''}</div><div class="tools">${a.endpoint ? btn('editConnection', '编辑接入', 'edit', 'slim', a.id) : ''}${btn('runAgent', '发起评测', 'play', 'slim', a.id)}</div></div><p class="sub gap pre">${e(a.endpoint ? a.endpoint + '　·　' + (a.model || a.path) : a.prompt || '调用云帆的需求澄清、PRD 分步写作、修订与自查。使用独立的内存项目。代码标识 ' + state.build)}</p></div>`,
-      )
-      .join('') +
-    sub('出题和判分使用 ' + state.engine + '。外部 Agent 的作答由你填写的服务执行，用量按该服务计算。')
+    bar(['接入 AI'], btn('connect', '接入一个 AI', 'plus', 'primary')) +
+    `<div class="title"><h1>接入 AI</h1></div><p class="lead">把要评测的 AI 接进来，发起评测时就能选它。</p>
+ <h2>已经接入</h2><div class="card">${rows.join('')}<div class="row foot"><b>裁判</b><span class="sub grow">${e(state.engine)}，负责出题和判分</span>${tag(auth ? '可用' : '没连上', auth ? 'good' : 'warn')}</div></div>`
   );
 }
 function connection(a = {}) {
   modal(
-    a.id ? '编辑接入' : '接入 Agent',
-    field('Agent 名称', 'remoteName', a.name, false, '例如 产品助理') +
-      `<label class="field">接口协议${select(
-        'protocol',
-        [
-          ['chat', 'OpenAI 兼容 · Chat Completions'],
-          ['json', 'HTTP POST · JSON'],
-        ],
-        a.kind || 'chat',
-      )}</label>` +
-      field('接口地址 · 完整 URL', 'endpoint', a.endpoint, false, 'https://example.com/v1/chat/completions') +
-      `<div id="modelField">${field('模型名称', 'remoteModel', a.model, false, '与接口要求的 model 一致')}</div><div id="pathField">${field('回答字段', 'answerPath', a.kind === 'json' ? a.path : 'answer', false, 'data.answer')}<p class="sub">每轮发送 input（本轮输入）、messages（含背景与对话）和 sessionId（同题复用）。返回示例 <code>{"answer":"回答内容"}</code></p></div>
-    <label class="field">API 密钥 · Bearer，可选<input id="remoteToken" type="password" autocomplete="off" placeholder="${a.requiresToken && a.ready ? '留空保留原密钥' : '无需鉴权时留空'}"></label>
-    ${a.requiresToken ? '<label class="check"><input type="checkbox" id="clearSecret">改为无需密钥</label>' : ''}
-    <div class="notice">密钥仅保存在本机服务内存中，服务重启后需重新填写。连接测试只发送“连接测试，请只回复 OK。”，可能产生接口费用。保存不会发送请求。</div><p class="green pre" id="probeResult"></p>`,
-    btn('probe', '测试连接', 'run', '', a.id) + btn('saveConnection', '保存接入', 'check', 'primary', a.id),
+    a.id ? '编辑接入' : '接入一个 AI',
+    `<label class="field">怎么接${select(
+      'protocol',
+      [
+        ['chat', 'OpenAI 兼容接口 · 有接口地址和模型名'],
+        ['json', 'HTTP 接口 · 你自己的服务'],
+        ...(a.id ? [] : [['prompt', '只有一段指令 · 让模型照着演']]),
+      ],
+      a.kind || 'chat',
+    )}</label>` +
+      field('名字', 'remoteName', a.name, 0, '例如 产品助理') +
+      `<div id="promptField">${field('指令', 'agentPrompt', '', 8, '写清它的任务、规矩和输出要求')}</div>
+ <div id="linkFields">${field('接口地址', 'endpoint', a.endpoint)}
+ <div id="modelField">${field('模型名', 'remoteModel', a.model)}</div>
+ <div id="pathField">${field('回答在哪个字段', 'answerPath', a.kind === 'json' ? a.path : 'answer', 0, 'data.answer')}<p class="hint">每轮会发 input（这一轮说的话）、messages（全部对话）和 sessionId。返回例子 <code>{"answer":"回答内容"}</code></p></div>
+ <label class="field">密钥，没有就不填<input id="remoteToken" type="password" autocomplete="off" placeholder="${a.requiresToken && a.ready ? '不填就用原来的' : ''}"></label>
+ ${a.requiresToken ? '<label class="check"><input type="checkbox" id="clearSecret">不再需要密钥</label>' : ''}
+ <p class="hint">密钥只留在内存里，重启后要重新填。</p></div><p class="pre" id="probeResult"></p>`,
+    btn('probe', '试一下能不能连', '', '', a.id) + btn('saveConnection', '保存', 'check', 'primary', a.id),
   );
   protocolFields();
 }
 function protocolFields() {
-  const chat = $('protocol').value === 'chat';
-  $('modelField').hidden = !chat;
-  $('pathField').hidden = chat;
-  $('endpoint').placeholder = chat ? 'https://example.com/v1/chat/completions' : 'http://127.0.0.1:8000/chat';
-}
-function runNotice() {
-  const a = state.agents.find((a) => a.id === $('agent').value);
-  $('runNotice').textContent =
-    (a.endpoint
-      ? (a.ready === false ? '请先在接入页补填密钥。' : '') +
-        '开始后会将所选题面、背景与对话发送到 ' +
-        a.endpoint +
-        '，并使用 ' +
-        state.engine +
-        ' 对回答判分。请确认数据可发送，接口可能收费。'
-      : $('via')?.value
-        ? '写稿的内容会发送到你选的接口，判分使用 ' + state.engine + '。请确认数据可发送，接口可能收费。'
-        : '作答和判分都使用 ' + state.engine + '，会用掉它的额度。') +
-    ' 每次作答使用独立会话，保留题内多轮上下文。重复次数会增加用量。';
+  const kind = $('protocol').value;
+  $('promptField').hidden = kind !== 'prompt';
+  $('linkFields').hidden = dlg.querySelector('[data-act=probe]').hidden = kind === 'prompt';
+  $('modelField').hidden = kind !== 'chat';
+  $('pathField').hidden = kind !== 'json';
+  $('endpoint').placeholder =
+    kind === 'chat' ? 'https://example.com/v1/chat/completions' : 'http://127.0.0.1:8000/chat';
 }
 
+// —— 搜索 ——
 function searchRules() {
   modal(
-    '查找评分标准',
-    `<div class="flex gap"><input type="search" id="ruleSearch" class="grow" aria-label="搜索评分标准" placeholder="搜索题号、规则编号、场景或关键词，如 A2 85%">${select('ruleType', [['', '全部类型'], ...Object.keys(ruleTypes).map((p) => [p, titles[p]])], '')}</div><div id="ruleHits"></div>`,
+    '搜题目和标准',
+    '<input type="search" id="ruleSearch" aria-label="搜题目和标准" placeholder="输入题号或关键词，如 A2、85%"><div id="ruleHits"></div>',
   );
   showRuleHits();
   $('ruleSearch').focus();
 }
 function showRuleHits() {
-  const hits = matchingRules(suite().questions, $('ruleSearch').value, $('ruleType').value);
+  const hits = matchingRules(suite().questions, $('ruleSearch').value);
   $('ruleHits').innerHTML =
-    `<p class="sub gap">${e(suite().name)} · 找到 ${hits.length} 条标准</p>` +
-      hits
-        .map(
-          ({ q, id, text }) =>
-            `<button data-act="ruleHit" data-id="${e(q.id)}@${id}" class="ruleHit"><span class="tagid">${id}</span><span><small>${e(q.id + ' · ' + q.name + '　/　' + titles[id[0]])}</small>${e(text)}</span>${ico('arrow')}</button>`,
-        )
-        .join('') || '';
+    `<p class="hint">${$('ruleSearch').value.trim() ? `找到 ${hits.length} 条` : `一共 ${hits.length} 条标准`}</p>` +
+    hits
+      .map(
+        ({ q, id, text }) =>
+          `<button type="button" data-act="ruleHit" data-id="${e(q.id)}" class="row line"><span class="tagid">${id}</span><span class="grow"><small>${e(q.id + ' ' + q.name)}</small>${e(text)}</span></button>`,
+      )
+      .join('');
 }
+
+// —— 编辑题目 ——
 let proposal,
   ruleUndo,
   originalEdit,
   savingRules = false;
 function rulePanel(q) {
-  return `<section id="rulePanel">
- <div class="split"><h3>评分标准</h3>${btn('undoRule', '撤销上次操作', 'back', 'text slim')}</div>
- ${field('成功标准', 'esuccess', q.success, 2, '完成这道题需要达到什么结果？')}
+  return `<section id="rulePanel"><div class="split section"><h2>怎么打分</h2><div class="flex">${btn('undoRule', '撤销', 'back', 'text')}${btn('toggleAI', '让 AI 帮忙改标准', 'spark')}</div></div>
  ${Object.entries(ruleTypes)
    .map(
-     ([p, k], j) => `<section class="ruleblock">
- <div class="split"><div class="flex"><b>${titles[p]}</b>${tag(polarity[j], ['good', 'bad', 'warn'][j])}</div>${btn('newRule', '新增', 'plus', 'slim', k)}</div>
- <div id="group-${k}"></div></section>`,
+     ([p, k]) =>
+       `<section class="ruleblock"><div class="split"><div class="flex"><b>${titles[p]}</b><small>${ruleHints[p]}</small></div>${btn('newRule', '加一条', 'plus', 'text', k)}</div><div id="group-${k}"></div></section>`,
    )
    .join('')}
- ${field('判分备注', 'enote', q.note, 2, '可补充边界条件或例外情况')}
- </section>`;
+ ${field('判分时注意，可不填', 'enote', q.note, 2)}</section>`;
 }
 function aiPanel(q) {
-  return `<section id="rail"><div class="flex"><h3>${ico('gen', 19)} AI 梳理</h3>${tag(state.engine, 'good')}</div>
- <p class="sub gap">检查缺项、重复和歧义。每条建议都可单独选择，采纳后仍可编辑。</p>
- <label class="field">梳理范围<select id="ruleScope"></select></label>
- ${field('你的要求 · 可选', 'ruleRequest', '', 3, '例如，拆开必须同时满足多个条件的规则，补上临界值的判定方法。')}
- <div class="flex gap prompts">${['检查遗漏', '拆分复合项', '整题重拟'].map((x, i) => btn('preset', x, '', 'slim', i)).join('')}</div>
- ${!scratch && !q.fresh ? '<label class="check"><input type="checkbox" id="useEvidence">参考最近 3 次同题同标准的判分证据</label>' : ''}
- <p class="sub gap">仅点击「生成建议」时提交本题材料和所选证据，使用当前订阅额度。</p>
- <div class="flex gap">${btn('reviewRules', '生成建议', 'gen', 'primary')}${btn('stopReview', '停止', '', 'slim')}</div>
+  return `<section id="rail"><h2>让 AI 帮忙改标准</h2><p class="hint">它会找出漏的、重复的、说不清的。你逐条挑，再采纳。</p>
+ <label class="field">改哪些<select id="ruleScope"></select></label>
+ ${field('你的要求，可不填', 'ruleRequest', '', 3, '例如，把一条里的几件事拆开')}
+ <div class="flex gap prompts">${['检查有没有漏', '拆开复合的', '整题重写'].map((x, i) => btn('preset', x, '', 'chip', i)).join('')}</div>
+ ${!scratch && !q.fresh ? '<label class="check"><input type="checkbox" id="useEvidence">参考最近 3 次的判分依据</label>' : ''}
+ <div class="flex gap">${btn('reviewRules', '看看建议', 'spark', 'primary')}${btn('stopReview', '停止')}</div>
+ <p class="hint">会用掉一点 ${e(state.engine)} 的额度。</p>
  <div id="advice" aria-live="polite"></div></section>`;
 }
 function renderRuleLines(q) {
@@ -1090,7 +656,7 @@ function renderRuleLines(q) {
     $('group-' + k).innerHTML = list
       .map((t, i) => {
         const id = p + (i + 1);
-        return `<div class="editline"><label for="rule-${id}" class="tagid">${id}</label><textarea rows="2" id="rule-${id}" aria-label="${id} ${titles[p]}" placeholder="填写可用是或否判定的条件">${e(t)}</textarea><input class="why" aria-label="${id} 为什么有这条" placeholder="为什么有这条，可不填" value="${e(q.basis?.[t]?.why)}"><input class="from" aria-label="${id} 出自哪里" placeholder="出自哪里，可不填" value="${e(q.basis?.[t]?.from)}"><button type="button" class="text slim danger" data-act="removeRule" data-id="${id}" aria-label="删除 ${id}" ${list.length === 1 ? 'disabled title="每类至少保留一条"' : ''}>删除</button></div>`;
+        return `<div class="editline"><label for="rule-${id}" class="tagid">${id}</label><textarea rows="2" id="rule-${id}" aria-label="${id} ${titles[p]}" placeholder="能用有或没有来回答的一句话">${e(t)}</textarea><input class="why" aria-label="${id} 为什么有这条" placeholder="为什么有这条，可不填" value="${e(q.basis?.[t]?.why)}"><input class="from" aria-label="${id} 出自哪里" placeholder="出自哪里，可不填" value="${e(q.basis?.[t]?.from)}"><button type="button" class="text danger" data-act="removeRule" data-id="${id}" aria-label="删除 ${id}" ${list.length === 1 ? 'disabled title="每类至少保留一条"' : ''}>删除</button></div>`;
       })
       .join('');
     document.querySelector('#rulePanel [data-id="' + k + '"]').disabled = list.length >= 16;
@@ -1098,9 +664,9 @@ function renderRuleLines(q) {
   $('esuccess').value = q.success || '';
   $('enote').value = q.note || '';
   $('ruleScope').innerHTML =
-    opt('', '全部规则', '') +
+    opt('', '全部标准', '') +
     indexedRules(q)
-      .map(({ id }) => opt(id, '仅改写 ' + id + ' · ' + titles[id[0]], ''))
+      .map(({ id }) => opt(id, '只改 ' + id + ' · ' + titles[id[0]], ''))
       .join('');
   dlg.querySelector('[data-act=undoRule]').disabled = !ruleUndo;
 }
@@ -1165,8 +731,8 @@ function renderAdvice(result, base) {
   proposal = { ...result, base };
   const { summary, changes, evidenceCount } = result;
   $('advice').innerHTML =
-    `<div class="border"><h3>梳理结果 · ${changes.length} 项建议</h3><p class="pre">${e(summary)}</p>
- ${$('useEvidence')?.checked ? sub('已参考 ' + evidenceCount + ' 次判分' + (evidenceCount ? '' : '，没有找到匹配的记录')) : ''}</div>` +
+    `<div class="border"><b>${changes.length} 条建议</b><p class="pre">${e(summary)}</p>
+ ${$('useEvidence')?.checked ? `<p class="hint">参考了 ${evidenceCount} 次判分</p>` : ''}</div>` +
     changes
       .map(
         (c, i) => `<label class="patch">
@@ -1177,7 +743,7 @@ function renderAdvice(result, base) {
       )
       .join('') +
     (changes.length
-      ? `<div class="split applyRow">${btn('chooseAdvice', '全选', '', 'text slim')}${btn('applyAdvice', '采纳所选', 'check', 'primary slim')}</div>`
+      ? `<div class="split applyRow">${btn('chooseAdvice', '全选', '', 'text')}${btn('applyAdvice', '采纳所选', 'check', 'primary')}</div>`
       : '');
   if (changes.length) countChoices();
   $('advice').scrollIntoView({ block: 'start' });
@@ -1192,9 +758,9 @@ function countChoices() {
 }
 async function requestAdvice(el) {
   const q = reviewInput();
-  if (!q.turns.some(Boolean)) throw Error('请在题目信息中填写题面');
+  if (!q.turns.some(Boolean)) throw Error('请先写用户说的话');
   const focus = $('ruleScope').value;
-  if (focus && !indexedRules(q).some((x) => x.id === focus)) throw Error('请先填写这条规则，或选择全部规则');
+  if (focus && !indexedRules(q).some((x) => x.id === focus)) throw Error('请先写这条标准，或选全部标准');
   const data = {
     q,
     focus,
@@ -1227,7 +793,7 @@ async function requestAdvice(el) {
 }
 function applyAdvice() {
   if (!proposal || JSON.stringify(reviewInput()) !== JSON.stringify(proposal.base))
-    throw Error('草稿已变化，请重新梳理');
+    throw Error('草稿改过了，请重新看建议');
   const selected = [...dlg.querySelectorAll('.patchChoice:checked')].map(
     (t) => proposal.changes[Number(t.value)],
   );
@@ -1246,69 +812,62 @@ function applyAdvice() {
         : null;
   updateDraft(next, readQuestion(), focus);
   $('advice').innerHTML =
-    `<div class="notice">已采纳 ${selected.length} 项。检查左侧草稿后点击保存，或撤销本次操作。</div>`;
+    `<div class="notice">采纳了 ${selected.length} 条。看一眼左边的草稿，再点保存。</div>`;
 }
-function edit(q, mode = 'question', target = '') {
+function edit(q, target = '') {
   editor = structuredClone(q);
   ruleUndo = null;
   proposal = null;
   const turns = q.turns
     .map(
       (text, i) =>
-        `<div class="editline"><small>${i + 1}</small><div class="grow"><textarea rows="3" class="ask" aria-label="用户说的话">${e(text)}</textarea><textarea rows="3" class="key" aria-label="标准答案" placeholder="这一轮的标准答案，可不填。只给人对照，不参与自动判分">${e(q.answers?.[i])}</textarea></div>${btn('minus', '', 'close', 'smallbtn')}</div>`,
+        `<div class="editline"><small>${i + 1}</small><div class="grow"><textarea rows="3" class="ask" aria-label="用户说的话" placeholder="用户说的话">${e(text)}</textarea><textarea rows="3" class="key" aria-label="标准答案" placeholder="标准答案，可以晚点再写。只给人对照，裁判看不到">${e(q.answers?.[i])}</textarea></div>${iconBtn('minus', '删掉这一轮', 'close')}</div>`,
     )
     .join('');
-  const questionFields =
-    field('题目名称', 'ename', q.name) +
-    `<div class="pair"><label class="field">题号<input id="eid" value="${q.id}" ${q.fresh ? '' : 'readonly'}></label><label class="field">执行方式${select('emode', Object.entries(types), q.mode)}</label></div>` +
-    field('场景名称 · 同步修改此场景所有流程', 'escene', q.scenario) +
-    field('流程名称 · 同步修改此流程所有题目', 'eflow', q.flow) +
-    `<div class="pair">${field('流程节点', 'enode', q.node)}<label class="field">分支方向${
-      q.branch === '主线'
-        ? '<input readonly id="ebranch" value="主线">'
-        : select(
-            'ebranch',
-            [
-              ['是', '是'],
-              ['否', '否'],
-            ],
-            q.branch,
-          )
-    }</label>${field('处理动作', 'eaction', q.action)}${field('后续去向', 'ejoin', q.rejoin)}</div>` +
-    field('项目背景 / 旧稿 · 可选', 'ectx', q.context, 3) +
-    `<div class="split border"><b>逐轮题面与标准答案</b>${btn('addline', '新增', 'plus', 'slim', 'turns')}</div><div id="group-turns">${turns}</div>`;
+  const branch =
+    q.branch === '主线'
+      ? '<input readonly id="ebranch" value="主线">'
+      : select(
+          'ebranch',
+          [
+            ['是', '是'],
+            ['否', '否'],
+          ],
+          q.branch,
+        );
   modal(
-    (mode === 'question' ? '编辑题目与标准' : '管理评分标准') + '　' + (q.id || ''),
+    q.fresh ? '加一道题' : '编辑 ' + q.id,
     `<div class="ruleLayout"><div id="draftArea">
-  <details class="questionInfo" ${mode === 'question' ? 'open' : ''}><summary>题目信息　${e(q.name || '填写题目与输入')}</summary>${questionFields}</details>
-  ${rulePanel(q)}</div>${aiPanel(q)}</div>`,
-    `<small>${scratch ? '修改只应用于预览' : '保存将更新题集版本，历史报告保留原标准。'}</small>` +
-      btn('close', '取消') +
-      btn('saveQ', scratch ? '应用到预览' : '保存修改', 'check', 'primary'),
+ ${field('题目名字', 'ename', q.name)}${field('这道题要做到什么', 'esuccess', q.success, 2)}
+ <div class="split section"><h2>题目和标准答案</h2>${btn('addline', '加一轮', 'plus', 'text', 'turns')}</div><div id="group-turns">${turns}</div>
+ ${field('前面已经定下的，可不填', 'ectx', q.context, 3)}
+ ${rulePanel(q)}
+ <details class="more" ${q.fresh ? 'open' : ''}><summary>题号、场景和流程位置</summary>
+ <div class="pair"><label class="field">题号<input id="eid" value="${e(q.id)}" ${q.fresh ? '' : 'readonly'}></label><label class="field">AI 要做的事${select('emode', Object.entries(types), q.mode)}</label>
+ ${field('场景，同场景的题会一起改', 'escene', q.scenario)}${field('流程，同流程的题会一起改', 'eflow', q.flow)}
+ ${field('走到哪一步', 'enode', q.node)}<label class="field">分支方向${branch}</label>
+ ${field('这时怎么做', 'eaction', q.action)}${field('做完去哪', 'ejoin', q.rejoin)}</div></details>
+ </div>${aiPanel(q)}</div>`,
+    btn('close', '取消') + btn('saveQ', scratch ? '改好了' : '保存', 'check', 'primary'),
+    'ruleEditor',
   );
-  dlg.classList.add('ruleEditor');
   $('rail').querySelector('[data-act=stopReview]').hidden = true;
   renderRuleLines(q);
   originalEdit = JSON.stringify(readQuestion());
-  if (target) {
-    $('ruleScope').value = target;
-    focusRule(target);
-  }
-  if (mode === 'ai') $('ruleRequest').focus();
+  if (target) focusRule(target);
 }
 function discardEdit() {
   return (
     !dlg.classList.contains('ruleEditor') ||
     JSON.stringify(readQuestion()) === originalEdit ||
-    confirm('有尚未保存的修改，确定放弃吗？')
+    confirm('改动还没保存，确定不要了吗？')
   );
 }
 dlg.addEventListener('cancel', (evt) => {
   if (savingRules || !discardEdit()) evt.preventDefault();
 });
-
 async function persist(s) {
-  if (scratch && page !== 'answers') {
+  if (scratch) {
     if (unique(s.questions.map((x) => x.id)).length !== s.questions.length) throw Error('题号重复');
     scratch = s;
   } else {
@@ -1324,10 +883,10 @@ function editSave() {
     s = structuredClone(suite()),
     old = editor.scenario;
   checkRuleSet(q);
-  if (q.turns.some((t) => !t) || q.turns.length > 16) throw Error('请填写 1～16 轮非空题面');
+  if (q.turns.some((t) => !t) || q.turns.length > 16) throw Error('用户说的话要写 1～16 轮，不能空着');
   if (!/^[A-Z][A-Z0-9_-]{0,11}$/.test(q.id)) throw Error('题号需以大写字母开头，最长 12 位');
   if (!q.name || !q.flow || !q.scenario || !q.node || !q.success || !q.action || !q.rejoin)
-    throw Error('请填全流程信息和成功标准');
+    throw Error('题目名字、要做到什么、场景和流程位置都要填');
   if ((q.fresh === 'scene' || q.scenario !== old) && s.questions.some((t) => t.scenario === q.scenario))
     throw Error('场景名称重复');
   if (q.fresh !== 'scene') {
@@ -1348,76 +907,79 @@ function editSave() {
   qid = q.id;
   return persist(s);
 }
-// 沿用这个 Agent 上次的版本名。改过提示词、代码或模型，就换一个。
+
+// —— 发起评测 ——
+// 默认接着现在看的版本跑，成绩才会算在一起。换了 AI，就沿用它上次的版本名。
 const lastVersion = (id) => {
-  const b = state.batches.find((t) => t.agent.id === id);
+  const now = current(suite()),
+    b = now?.agent.id === id ? now : state.batches.find((t) => t.agent.id === id);
   return b ? b.version.replace(' · ' + b.model, '') : 'v1';
 };
 function viaField() {
   const list = $('agent').value === 'yunfan' ? state.agents.filter((a) => a.kind === 'chat') : [];
   $('viaField').innerHTML = list.length
-    ? `<label class="field">云帆用哪个模型写${select('via', [['', state.engine], ...list.map((a) => [a.id, a.name + ' · ' + a.model])], '')}</label><p class="sub">选你平时真正用的那个，测出来的才是用户看到的效果。</p>`
+    ? `<label class="field">云帆用哪个模型写${select('via', [['', state.engine], ...list.map((a) => [a.id, a.name + ' · ' + a.model])], '')}</label><p class="hint">选你平时真正用的那个，测出来的才是用户看到的效果。</p>`
     : '';
 }
-function showRun(one = false, agent = state.agents[0].id) {
-  if (scratch) throw Error('请先保存题集预览');
+function showRun({ ids, agent = state.agents[0].id, repeat = '1' } = {}) {
+  if (scratch) throw Error('请先保存这套新题');
+  const s = suite(),
+    scenes = unique(s.questions.map((q) => q.scenario));
   modal(
-    '发起自动评测',
-    `<div class="pair"><label class="field">被测 Agent${select(
+    '发起评测',
+    `<div class="pair"><label class="field">评测谁${select(
       'agent',
       state.agents.map((a) => [a.id, a.name]),
       agent,
-    )}</label>${field('版本标识', 'version', lastVersion(agent))}</div><div id="viaField"></div><label class="field">评测集与标准${select(
-      'runSuite',
-      state.suites.map((s) => [s.id, s.name + ' · R' + s.rev]),
-      suite().id,
-    )}</label><div class="repeatbox"><label>每题运行　${select(
-      'repeat',
-      [
-        ['1', '1 次'],
-        ['2', '2 次'],
-        ['3', '3 次'],
-      ],
-      '1',
-    )}</label><b class="green" id="tally"></b></div><div class="notice" id="runNotice"></div><div id="choose"></div>`,
-    btn('close', '取消') + btn('start', '开始评测', 'play', 'primary'),
+    )}</label>${field('版本名，改过提示词或模型就换一个', 'version', lastVersion(agent))}</div><div id="viaField"></div>
+ <label class="field">每道题跑几次${select(
+   'repeat',
+   [
+     ['1', '1 次 · 先看看'],
+     ['2', '2 次'],
+     ['3', '3 次 · 才能下结论'],
+   ],
+   repeat,
+ )}</label>
+ <details class="more" id="chooseBox"><summary id="chosen"></summary><div class="flex gap">${btn('pick', '全选', '', 'text', 1)}${btn('pick', '全不选', '', 'text', 0)}</div><div id="choose">${scenes
+   .map(
+     (scene) =>
+       (scenes.length > 1 ? `<div class="label">${e(scene)}</div>` : '') +
+       s.questions
+         .filter((q) => q.scenario === scene)
+         .map(
+           (q) =>
+             `<label class="check"><input type="checkbox" value="${e(q.id)}" ${!ids || ids.includes(q.id) ? 'checked' : ''}><span class="tagid">${e(q.id)}</span>${e(q.name)}</label>`,
+         )
+         .join(''),
+   )
+   .join('')}</div></details><p class="hint" id="runNotice"></p>`,
+    `<small id="tally"></small>` + btn('close', '取消') + btn('start', '开始', 'play', 'primary'),
   );
   viaField();
   runNotice();
-  pick(one);
+  tally();
 }
-function pick(one = false) {
-  queueMicrotask(tally);
-  const s = state.suites.find((x) => x.id === $('runSuite').value);
-  $('choose').innerHTML =
-    `<div class="split"><b>测试范围</b>${tabs('pick', ['全部', '仅主线', '清空'], -1)}</div>` +
-    unique(s.questions.map((q) => q.scenario))
-      .map((scene, i) => {
-        const items = s.questions.filter((q) => q.scenario === scene);
-        const flows = unique(items.map((q) => q.flow));
-        return (
-          `<div class="split gap"><b>${e(scene)}</b>${btn('sceneCheck', '只选此场景', '', 'text small', i)}</div>` +
-          flows
-            .map((flow, j) => {
-              const key = i + '-' + j;
-              return (
-                (flows.length > 1
-                  ? `<div class="split">${sub(flow)}${btn('flowCheck', '只选此流程', '', 'text small', key)}</div>`
-                  : '') +
-                items
-                  .filter((q) => q.flow === flow)
-                  .map(
-                    (q) =>
-                      `<label class="check"><input type="checkbox" data-scene="${i}" data-flow="${key}" data-main="${q.branch === '主线'}" value="${q.id}" ${!one || q.id === question().id ? 'checked' : ''}><span class="tagid">${q.id}</span>${e(q.name)}</label>`,
-                  )
-                  .join('')
-              );
-            })
-            .join('')
-        );
-      })
-      .join('');
+const chosen = () => [...dlg.querySelectorAll('#choose input:checked')].map((t) => t.value);
+function tally() {
+  const ids = chosen(),
+    all = suite().questions.length;
+  $('chosen').textContent =
+    '评测哪些题：' +
+    (ids.length === all ? `全部 ${all} 道` : ids.length < 5 ? ids.join('、') || '还没选' : ids.length + ' 道');
+  $('tally').textContent = `一共作答 ${ids.length * Number($('repeat').value)} 次`;
 }
+function runNotice() {
+  const a = state.agents.find((t) => t.id === $('agent').value),
+    out = a.endpoint || $('via')?.value;
+  $('runNotice').textContent =
+    (a.ready === false ? '请先到「接入 AI」补上密钥。' : '') +
+    (out
+      ? `题目和背景会发给${a.endpoint ? ' ' + new URL(a.endpoint).host : '你选的接口'}，可能收费。判分用 ${state.engine}。`
+      : `作答和判分都用 ${state.engine}，会用掉它的额度。`);
+}
+
+// —— 分享某一次评测 ——
 let sharePreview, linksInfo, shareTab;
 function clearPreview() {
   if (sharePreview) URL.revokeObjectURL(sharePreview);
@@ -1446,59 +1008,44 @@ function renderLinks() {
   const active = links.filter(
     (l) => l.batch === detail.b.id && l.qid === detail.q.id && l.expires > Date.now(),
   );
-  const control = addresses.length
-    ? `<div class="flex gap"><label>本机地址　${select(
-        'shareHost',
-        addresses.map((ip) => [ip, ip]),
-        addresses[0],
-      )}</label>${btn('openLink', '生成 1 小时链接', 'open', 'slim')}</div>`
-    : sub('未找到可用的局域网地址，请下载单题网页。');
-  target.innerHTML = `<details ${active.length ? 'open' : ''}><summary>局域网只读链接${active.length ? ' · ' + active.length + ' 条生效中' : ''}</summary>
- <p class="sub">仅在可信局域网使用。创建后，同网段持链接者可通过 HTTP 查看这一题。请保持本机服务运行，到期或撤销后无法再访问。已下载的副本不会被收回。</p>
- ${['done', 'stopped', 'error'].includes(detail.r.state) ? control : sub('请等待本题执行结束后再生成链接。')}
- ${active
-   .map(
-     (
-       l,
-     ) => `<div class="linkbox"><div class="split"><small>${l.raw ? '含原始输入输出' : '不含原始输入输出'} · ${e(new Date(l.expires).toLocaleTimeString())} 到期</small>
- <div class="tools">${btn('copyLink', '复制链接', 'copy', 'slim', l.token)}${btn('revokeLink', '撤销', '', 'text slim danger', l.token)}</div></div>
- <input aria-label="分享链接" readonly value="${e(l.url)}"></div>`,
-   )
-   .join('')}</details>`;
+  const control = !['done', 'stopped', 'error'].includes(detail.r.state)
+    ? '<p class="hint">等这道题跑完再生成链接。</p>'
+    : addresses.length
+      ? `<div class="flex gap">${select(
+          'shareHost',
+          addresses.map((ip) => [ip, ip]),
+          addresses[0],
+          '本机地址',
+        )}${btn('openLink', '生成 1 小时链接', 'open')}</div>`
+      : '<p class="hint">没找到局域网地址，请直接下载网页。</p>';
+  target.innerHTML = `<details class="more" ${active.length ? 'open' : ''}><summary>同一个网络里的人，可以用链接看${active.length ? ' · ' + active.length + ' 条有效' : ''}</summary>
+ <p class="hint">只在信得过的网络里用。拿到链接的人都能看这一题，1 小时后失效，也可以马上撤销。</p>${control}
+ ${active.map((l) => `<div class="linkbox"><input aria-label="分享链接" readonly value="${e(l.url)}"><small>${new Date(l.expires).toLocaleTimeString()} 失效${l.raw ? '，含原始记录' : ''}</small>${btn('copyLink', '复制', 'copy', '', l.token)}${btn('revokeLink', '撤销', '', 'text danger', l.token)}</div>`).join('')}</details>`;
 }
-async function sharePanel(i, kind) {
+async function sharePanel(i) {
   shareTab = i;
   linksInfo = null;
-  const { b, q, r } = detail;
-  const web = kind === 'web';
   modal(
-    (web ? '分享单题网页' : '导出单题图片') + '　' + q.id,
-    `<div class="shareInfo"><div class="split"><b>${e(q.name)}</b>${tag(b.version + ' · ' + b.id)}</div>
- <p class="sub">含题面、全部回答、问题定位、逐项评分和 ${r.trace.length} 步 Trace。${web ? '下载的 HTML 文件可转发，浏览器打开即可查看。' : '导出为 PNG，超长记录分页后自动打包为 ZIP。'}</p>
- <label class="check"><input id="shareRaw" type="checkbox">附上 Trace 每步的原始输入与输出</label>
- <p class="shareWarning">题面和回答可能涉及业务资料，原始记录还可能含内部提示词。请先检查下方预览再转发。</p>
- ${web ? '<div id="linkArea"></div>' : ''}
- </div><iframe id="shareFrame" sandbox="" title="单题内容预览"></iframe>`,
-    btn('backToLog', '返回日志', 'back', 'slim') +
+    '分享这次评测 · ' + detail.q.id,
+    `<p>里面有题目、AI 的回答、标准答案和每条判分依据。</p>
+ <label class="check"><input id="shareRaw" type="checkbox">带上每一步的原始输入和输出（可能有内部提示词）</label>
+ <div id="linkArea"></div><iframe id="shareFrame" sandbox="" title="预览"></iframe>`,
+    btn('backToLog', '返回', 'back') +
       '<small id="shareMsg" role="status"></small>' +
-      (web
-        ? btn('downloadPage', '下载单题网页', 'down', 'primary')
-        : btn('exportPng', '导出 PNG', 'down', 'primary')),
-    true,
+      btn('exportPng', '下载图片', 'down') +
+      btn('downloadPage', '下载网页', 'down', 'primary'),
+    'drawer sharePanel',
   );
-  dlg.classList.add('sharePanel');
   refreshPreview();
-  if (web && location.protocol !== 'file:') {
-    const box = $('linkArea');
-    try {
-      const result = await api('share-info');
-      if (box.isConnected) {
-        linksInfo = result;
-        renderLinks();
-      }
-    } catch {
-      if (box.isConnected) box.textContent = '局域网分享暂不可用，可下载单题网页。';
+  const box = $('linkArea');
+  try {
+    const result = await api('share-info');
+    if (box.isConnected) {
+      linksInfo = result;
+      renderLinks();
     }
+  } catch {
+    if (box.isConnected) box.textContent = '链接分享暂时不能用，可以下载网页。';
   }
 }
 async function linkAction(action, token, el) {
@@ -1521,9 +1068,9 @@ async function linkAction(action, token, el) {
     if (action === 'openLink') {
       if (
         !confirm(
-          '将通过局域网 HTTP 开放这一题的只读快照 1 小时。' +
-            (raw ? '包含原始输入与输出。' : '') +
-            '确认创建链接？',
+          '同一个网络里拿到链接的人，1 小时内都能看这一题。' +
+            (raw ? '里面有原始输入和输出。' : '') +
+            '确定生成吗？',
         )
       )
         return;
@@ -1564,43 +1111,23 @@ async function exportReportPNG(el) {
   }
 }
 
-function jumpIssue(token) {
-  const [anchor, key] = token.split('@');
-  const [, round, line] = anchor.split('-');
-  let target;
-  if (anchor.startsWith('trace-')) {
-    inspect(2);
-    target = dlg.querySelectorAll('.trace details')[Number(round) - 1];
-    if (target) target.open = true;
-  } else if (anchor.startsWith('answer-')) {
-    inspect(1);
-    target = $('log-answer-' + round);
-    if (target && line) {
-      const lines = (detail.r.answers[round - 1] || target.textContent).split('\n');
-      if (target.classList.contains('md')) target.className = 'pre';
-      target.innerHTML = lines
-        .map((text, i) => (i + 1 === Number(line) ? '<mark>' + e(text) + '</mark>' : e(text)))
-        .join('\n');
-      target = target.querySelector('mark') || target;
-    }
-  } else {
-    inspect(0);
-    target = [...dlg.querySelectorAll('.rule')].find(
-      (node) => node.querySelector('.tagid').textContent === key,
-    );
+// —— 看某一次评测 ——
+// 跳到 AI 回答里的那一行，或者报错的那一步。
+function locate(anchor) {
+  const [kind, n, line] = anchor.split('-');
+  inspect(kind === 'trace' ? 2 : 1);
+  let target = kind === 'trace' ? dlg.querySelectorAll('.trace details')[Number(n) - 1] : $('log-answer-' + n);
+  if (!target) return;
+  if (kind === 'trace') target.open = true;
+  else if (line) {
+    target.className = 'pre card md';
+    target.innerHTML = detail.r.answers[n - 1]
+      .split('\n')
+      .map((text, i) => (i + 1 === Number(line) ? '<mark>' + e(text) + '</mark>' : e(text)))
+      .join('\n');
+    target = target.querySelector('mark');
   }
-  if (target) {
-    target.classList.add('located');
-    target.scrollIntoView({ block: 'center' });
-  }
-}
-function reviewBar({ review }) {
-  const text = !review
-    ? '还没有人核对过。看到哪条判错了，点它右边的「判错了」，及不及格会马上重算。'
-    : review.flips.length
-      ? '已核对，人工改判了 ' + review.flips.join('、') + '。上面的结果按改判后算。'
-      : '已核对，裁判都判对了。';
-  return `<div class="notice split"><span><b>人工复核　</b>${text}</span>${review ? '' : btn('agree', '都判对了', 'check', 'slim')}</div>`;
+  target.scrollIntoView({ block: line || kind === 'trace' ? 'center' : 'start' });
 }
 async function saveReview(flips) {
   const { b, r } = detail;
@@ -1609,95 +1136,103 @@ async function saveReview(flips) {
   render();
   await openDetail(r.id, 0, b.id);
 }
-function inspect(i) {
-  const { b, r, q } = detail;
-  const report = singleReport(detail);
-  const issues = report.issues.length
-    ? `<details class="logIssues" open><summary>问题定位 · ${report.issues.length}</summary>${report.issues.map((x) => `<div class="issueLine"><div class="flex">${tag(x.title, x.tone === 'amber' ? 'warn' : 'bad')}<small>${e(x.location)}</small>${btn('jumpIssue', x.anchor.startsWith('trace-') ? '报错步骤' : x.anchor.startsWith('answer-') ? '查看原文' : '查看判分', 'arrow', 'text slim', x.anchor + '@' + (x.rule || ''))}</div><p>${e(x.reason)}</p></div>`).join('')}</details>`
-    : '';
-  const trace = r.trace
+function verdictTab() {
+  const { b, r, q } = detail,
+    g = r.grade,
+    { rules, issues } = singleReport(detail),
+    flips = r.review?.flips || [],
+    tones = { red: 'bad', amber: 'warn', green: 'good', muted: '' };
+  const errors = issues
+    .filter((x) => !x.rule)
     .map(
-      (
-        t,
-        j,
-      ) => `<details class="${t.status === 'error' ? 'err' : ''}"><summary><span>${t.status === 'running' ? tag('执行中', 'live') : tag(t.ms ? ms(t.ms) : '查看')}</span>${String(j + 1).padStart(2, '0')}　${e(t.title)}</summary>
- <small>${t.at ? new Date(t.at).toLocaleTimeString() : ''}${t.usage ? '　输入 ' + t.usage.input + ' tokens　缓存 ' + t.usage.cache + '　输出 ' + t.usage.output : ''}</small>
- ${t.input ? '<h4 class="gap">输入</h4><pre>' + e(t.input) + '</pre>' : ''}${t.output ? '<h4 class="gap">输出</h4><pre>' + e(t.output) + '</pre>' : ''}</details>`,
+      (x) =>
+        `<div class="notice split"><span><b>这里出错了　</b>${e(x.reason)}</span>${x.anchor.startsWith('trace-') ? btn('locate', '看那一步', '', 'text', x.anchor) : ''}</div>`,
     )
     .join('');
-  const g = r.grade,
+  if (!g) return errors || `<div class="notice">${doing[r.state] || '还没判完'}。</div>`;
+  const line = (x) =>
+    `<div class="row rule"><span class="tagid">${x.id}</span><div class="grow"><p>${e(x.rule)}</p><p class="sub">依据：${e(x.evidence)}</p><div class="links">${x.location?.anchor.startsWith('answer-') ? btn('locate', x.location.line ? '看原文' : '看回答', '', 'text', x.location.anchor) : ''}${isExam(b) ? '' : btn('flip', flips.includes(x.id) ? '撤回改判' : '判错了', '', 'text', x.id)}</div></div>${tag(x.verdict, tones[x.tone])}</div>`;
+  const bad = rules.filter((x) => x.bad),
+    good = rules.filter((x) => !x.bad);
+  const review = !r.review
+    ? '还没人核对过。哪条判错了，点那条的「判错了」，成绩会马上重算。'
+    : flips.length
+      ? `人核对过，改判了 ${flips.join('、')}。成绩按改判后算。`
+      : '人核对过，都判对了。';
+  return `${errors}<p class="lead">${e(explainGrade(g))}</p>
+ ${bad.length ? `<h2>有问题的 ${bad.length} 条</h2><div class="card">${bad.map(line).join('')}</div>` : ''}
+ <details class="more" ${bad.length ? '' : 'open'}><summary>没问题的 ${good.length} 条</summary><div class="card quiet">${good.map(line).join('')}</div></details>
+ ${isExam(b) ? '' : `<div class="notice split"><span>${review}</span>${r.review ? '' : btn('agree', '都判对了', 'check')}</div>`}
+ ${q.note ? `<p class="hint">判分时注意：${e(q.note)}</p>` : ''}`;
+}
+function versusTab() {
+  const { r, q } = detail,
     paired = q.answers?.some(Boolean);
-  const reply = (j) => {
-    const text = r.answers[j] || '尚未返回';
-    return q.answers?.[j]
-      ? `<div class="versus"><div><h4>AI 的回答</h4><div class="md plain" id="log-answer-${j + 1}">${rich(text)}</div></div><div><h4>标准答案</h4><div class="md">${rich(q.answers[j])}</div></div></div>`
-      : `<h4 class="space">Agent 回答</h4><pre id="log-answer-${j + 1}">${e(text)}</pre>`;
-  };
+  return `${q.context ? `<details class="context"><summary>前面已经定下的</summary><p class="pre">${e(q.context)}</p></details>` : ''}${q.turns
+    .map((t, j) => {
+      const reply = `<div><div class="label">AI 的回答</div><div class="card md" id="log-answer-${j + 1}">${rich(r.answers[j] || '还没回答')}</div></div>`;
+      return `<div class="turn"><div class="label">用户说${q.turns.length > 1 ? ' · 第 ' + (j + 1) + ' 轮' : ''}</div><div class="said pre">${e(t)}</div>${paired ? `<div class="versus">${reply}<div><div class="label">标准答案</div><div class="card md">${rich(q.answers[j] || '这一轮没写')}</div></div></div>` : reply}</div>`;
+    })
+    .join('')}<p class="hint">意思到了就算对。标准答案只给人看，裁判只看评分标准。</p>`;
+}
+function traceTab() {
+  const { b, r } = detail;
+  const steps = r.trace
+    .map(
+      (t, j) =>
+        `<details class="${t.status === 'error' ? 'err' : ''}"><summary><span class="grow">${j + 1}　${e(t.title)}</span><small>${t.status === 'running' ? '进行中' : t.ms ? ms(t.ms) : ''}</small></summary>${t.usage ? `<small>输入 ${t.usage.input} tokens，输出 ${t.usage.output}</small>` : ''}${t.input ? `<div class="label">输入</div><pre>${e(t.input)}</pre>` : ''}${t.output ? `<div class="label">输出</div><pre>${e(t.output)}</pre>` : ''}</details>`,
+    )
+    .join('');
+  return `${b.legacy ? '<div class="notice">这是早期记录，只留下了对话。</div>' : ''}<div class="trace">${steps || '<p class="hint">还没有记录。</p>'}</div>`;
+}
+function inspect(i) {
+  const { b, r, q } = detail,
+    g = r.grade;
   modal(
     q.id + '　' + q.name,
-    `<div class="split gap"><div class="flex">${tag('单题评测日志')}</div><div class="tools">${btn('webShare', '分享网页', 'open', 'slim', i)}${btn('imgShare', '导出图片', 'down', 'primary slim', i)}</div></div>
-    <p class="sub gap">${e(b.agent.name + ' / ' + b.version + ' · ' + b.suite.name + ' R' + b.suite.rev + ' · ' + time(b.start) + ' · ' + b.id)}</p><div class="flex gap">${g ? (g.pass ? tag('任务成功', 'good') : tag(g.veto ? '一票否决' : '任务未通过', 'bad')) + (g.clean ? tag('没有小毛病', 'good') : tag('小毛病 ' + g.quality.length + ' 项', 'warn')) + tag(r.method || '') : tag('未计分')}${tag('耗时 ' + ms(r.duration))}</div>
- ${issues}<div class="space">${tabs('detail', ['判分依据', paired ? '对照标准答案' : '题面与回答', 'Trace · ' + r.trace.length], i)}</div>
- ${paired && i === 1 ? '<p class="sub gap">意思到了就算对，不用一字不差。标准答案只给人看，自动判分只看评分标准。</p>' : ''}${i === 0 ? '<div class="successbox">' + e(q.success) + '</div>' + (g ? '<p><b>怎么算的：</b>' + e(explainGrade(g)) + '</p>' + reviewBar(r) : '') + rubric(q, g, { flips: r.review?.flips || [] }) + (q.note ? '<p class="notice">' + e(q.note) + '</p>' : '') : i === 1 ? (q.context ? '<details class="prompt"><summary>已有项目背景</summary><pre>' + e(q.context) + '</pre></details>' : '') + q.turns.map((t, j) => `<div class="prompt"><small>用户 · 第 ${j + 1} 轮</small><pre>${e(t)}</pre></div>${reply(j)}`).join('') : (b.legacy ? '<div class="notice amber">旧版本只有对话记录。没有留存模型调用、工具参数与用量。</div>' : `<div class="notice">记录实际发生的执行事件。展开可查看输入、模型输出和 Token 用量。${live(b) ? '当前为打开时的快照，点击刷新可查看进度。' : ''}</div>`) + '<div class="trace">' + (trace || sub('暂无可用记录')) + '</div>'}`,
-    btn('refreshDetail', '刷新', '', '', i) +
-      (r.generated && q.mode === 'draft' ? btn('prd', '下载 PRD', 'down') : '') +
-      (r.answers.length ? btn('answer', '下载回答', 'down') : '') +
-      btn('traceJSON', '导出 Trace', 'down'),
-    true,
+    `<div class="flex meta">${g ? tag(g.pass ? '及格' : '不及格', g.pass ? 'good' : 'bad') : tag(doing[r.state] || '没判完', live(b) ? 'live' : 'warn')}<span class="sub">${e(isExam(b) ? '拿标准答案考裁判' : whoName(b))} · ${time(b.start)}${r.duration ? ' · 用时 ' + ms(r.duration) : ''}</span></div>
+ ${tabs('detail', ['为什么这么判', '对照标准答案', '每一步 · ' + r.trace.length], i)}
+ <div class="panel">${[verdictTab, versusTab, traceTab][i]()}</div>`,
+    menu(
+      '下载',
+      [
+        r.answers.length && btn('answer', 'AI 的回答', 'down'),
+        r.generated && q.mode === 'draft' && btn('prd', '写好的 PRD', 'down'),
+        btn('traceJSON', '每一步的记录', 'down'),
+      ],
+      'down',
+      'up',
+    ) +
+      (live(b) ? btn('refreshDetail', '刷新', '', '', i) : '') +
+      btn('share', '分享这次评测', 'share', 'primary', i),
+    'drawer' + (i === 1 && q.answers?.some(Boolean) ? ' wide' : ''),
   );
-  dlg.classList.toggle('versusPanel', Boolean(paired) && i === 1);
 }
-async function openDetail(id, i, batchId = batch().id) {
+async function openDetail(id, i, batchId) {
   const b = await api('detail', { id: batchId });
   detail = { b, q: b.suite.questions.find((q) => q.id === id), r: b.rows.find((r) => r.id === id) };
   inspect(i);
 }
-async function reportFile() {
-  const b = await api('detail', { id: batch().id }),
-    x = stats(b);
+async function reportFile(id) {
+  const b = await api('detail', { id }),
+    done = b.rows.filter((r) => r.grade);
   const out = [
-    '# ' + b.suite.name + ' · ' + b.version,
-    b.agent.name +
-      ' / ' +
-      b.model +
-      ' / R' +
-      b.suite.rev +
-      ' / ' +
-      b.id +
-      ' / ' +
-      new Date(b.start).toLocaleString(),
-    '已完成 ' +
-      x.d +
-      '/' +
-      x.n +
-      '，成功 ' +
-      x.p +
-      '，任务成功率 ' +
-      pct(x.p, x.d) +
-      '，否决 ' +
-      x.v +
-      '，有小毛病 ' +
-      x.q +
-      ' 题。',
+    '# ' + b.suite.name + ' · ' + whoName(b),
+    `${new Date(b.start).toLocaleString()}　模型 ${b.model}　题集第 ${b.suite.rev} 版`,
+    `判完 ${done.length} / ${b.rows.length} 道，及格 ${done.filter((r) => r.grade.pass).length} 道。`,
   ];
   for (const r of b.rows) {
     const q = b.suite.questions.find((t) => t.id === r.id);
+    out.push(`## ${r.id} ${q.name}`, r.grade ? explainGrade(r.grade) : r.error || '没判完', q.success);
     out.push(
-      '## ' + r.id + ' ' + q.name,
-      q.scenario + ' · ' + (r.grade ? (r.grade.pass ? '任务成功' : '任务未通过') : '未计分'),
-      q.success,
+      indexedRules(q)
+        .map((x) => {
+          const v = r.grade?.items[x.id];
+          return `- ${x.id} ${x.text}${v ? `　**${verdictWords[x.id[0]][v[0]]}**　${v[1]}` : ''}`;
+        })
+        .join('\n'),
     );
-    if (r.error) out.push(r.error);
-    for (const [j, k] of ['m', 'v', 'b'].entries()) {
-      out.push('### ' + ruleNames[j]);
-      q[k].forEach((s, n) => {
-        const key = 'MVQ'[j] + (n + 1),
-          v = r.grade?.items[key];
-        out.push('- ' + key + ' ' + s + (v ? '　' + v[0] + ' · ' + v[1] : '　未评'));
-      });
-    }
-    q.turns.forEach((t, n) => out.push('### 第 ' + (n + 1) + ' 轮', t, r.answers[n] || '未返回'));
-    out.push('### Trace', r.trace.map((t) => '- ' + t.title + '　' + ms(t.ms)).join('\n'));
+    q.turns.forEach((t, n) => out.push(`### 第 ${n + 1} 轮`, t, r.answers[n] || '没有回答'));
   }
   download('评测报告-' + b.id + '.md', out.join('\n\n'));
 }
@@ -1708,7 +1243,7 @@ function flowSVG() {
   node.setAttribute('height', 2 * node.viewBox.baseVal.height);
   const style = document.createElementNS('http://www.w3.org/2000/svg', 'style');
   style.textContent =
-    'svg{background:white;--brand:#00796b;font-family:sans-serif}' +
+    'svg{background:white;font-family:sans-serif}' +
     [...document.styleSheets[0].cssRules]
       .map((r) => r.cssText)
       .filter((s) => s.startsWith('.map '))
@@ -1722,7 +1257,7 @@ function flowSVG() {
 }
 let aiController;
 function fail(err) {
-  if (dlg.open && $('err')) $('err').textContent = err.message;
+  if (dlg.open && $('err') && !$('err').hidden) $('err').textContent = err.message;
   else toast(err.message);
 }
 async function loading(el, work) {
@@ -1751,92 +1286,42 @@ async function action(el) {
     return;
   }
   if (a === 'nav') return goto(id);
-  if (a === 'active') {
-    resetColumns();
-    bid = state.batches.find(live)?.id;
-    return goto('report');
-  }
-  if (a === 'issue') {
-    const [b, r] = id.split('@');
-    bid = b;
-    resetColumns();
-    goto('report');
-    return openDetail(r, 0);
-  }
-  if (a === 'report') {
-    bid = id;
-    resetColumns();
-    return goto('report');
-  }
-  if (a === 'export') return reportFile();
-  if (a === 'filter') {
-    filter = +id;
+  if (a === 'fold') return document.body.classList.toggle('folded');
+  if (a === 'tab') {
+    tab = +id;
     return render();
   }
+  if (a === 'reasons') {
+    reasons = !reasons;
+    return render();
+  }
+  if (a === 'each') {
+    each = !!+id;
+    return render();
+  }
+  if (a === 'expand') {
+    const key = 'row:' + id;
+    if (!opened.delete(key)) opened.add(key);
+    return render();
+  }
+  if (a === 'allRecords') {
+    allRecords = true;
+    return render();
+  }
+  if (a === 'report') return reportFile(id);
   if (['trace', 'evidence', 'output'].includes(a)) {
     const [b, r] = id.split('@');
     return openDetail(r, a === 'trace' ? 2 : a === 'output' ? 1 : 0, b);
   }
-  if (a === 'criteria' || a === 'turns') {
-    const set = a === 'criteria' ? unfold : promptsOpen;
-    if (set.has(id)) set.delete(id);
-    else set.add(id);
-    return render();
-  }
-  if (a === 'expandAll') {
-    const rows = matrix(columns()).filter((t) => t.flags[filter]),
-      close = rows.every((t) => unfold.has(t.key));
-    for (const row of rows)
-      if (close) unfold.delete(row.key);
-      else unfold.add(row.key);
-    return render();
-  }
-  if (a === 'focus') {
-    const matches = candidates(batch())
-      .filter((b) => b.rows.some((r) => r.id + '-' + r.signature === id))
-      .slice(0, 6);
-    if (!matches.length) return;
-    bid = matches[0].id;
-    compare = matches.slice(1).map((b) => b.id);
-    focusKey = id;
-    filter = 0;
-    unfold.add(id);
-    render();
-    $('matrixscroll').scrollTo(0, 0);
-    return;
-  }
-  if (a === 'allRows') {
-    focusKey = '';
-    unfold.clear();
-    render();
-    $('matrixscroll').scrollTo(0, 0);
-    return;
-  }
-  if (a === 'solo') {
-    focusKey = '';
-    compare = columns().length === 1 ? null : [];
-    filter = 0;
-    return render();
-  }
-  if (a === 'chooseBatches') return chooseBatches();
-  if (a === 'applyBatches') {
-    const ids = [...document.querySelectorAll('#historyList input:checked')].map((t) => t.value);
-    if (ids.length > 6) throw Error('最多比较 6 个批次');
-    focusKey = '';
-    compare = ids.filter((x) => x !== bid);
-    filter = 0;
-    dlg.close();
-    return render();
-  }
   if (a === 'csv') return saveComparison();
-  if (a === 'jumpIssue') return jumpIssue(id);
+  if (a === 'locate') return locate(id);
   if (a === 'detail') return inspect(+id);
   if (a === 'agree') return saveReview([]);
   if (a === 'flip') {
     const flips = detail.r.review?.flips || [];
     return saveReview(flips.includes(id) ? flips.filter((k) => k !== id) : [...flips, id]);
   }
-  if (a === 'webShare' || a === 'imgShare') return sharePanel(+id, a === 'webShare' ? 'web' : 'image');
+  if (a === 'share') return sharePanel(+id);
   if (a === 'backToLog') {
     clearPreview();
     return inspect(shareTab);
@@ -1854,64 +1339,55 @@ async function action(el) {
   if (a === 'answer')
     return download(detail.b.id + '-' + detail.r.id + '-回答.md', detail.r.answers.join('\n\n----\n\n'));
   if (a === 'refreshDetail') return openDetail(detail.r.id, +id, detail.b.id);
-  if (a === 'run' || a === 'runOne' || a === 'runAgent') return showRun(a === 'runOne', id || undefined);
-  if (a === 'flowCheck') {
-    document.querySelectorAll('#choose input').forEach((x) => (x.checked = x.dataset.flow === id));
+  if (a === 'run') return showRun();
+  if (a === 'runOne') return showRun({ ids: [question().id] });
+  if (a === 'runAgent') return showRun({ agent: id });
+  if (a === 'runFlow')
+    return showRun({ ids: suite().questions.filter((t) => sameFlow(t, question())).map((t) => t.id) });
+  if (a === 'runShort')
+    return showRun({
+      ids: suite()
+        .questions.filter((q) => [levels.few, levels.none].includes(levelFor(q)))
+        .map((q) => q.id),
+      agent: current(suite()).agent.id,
+      repeat: '3',
+    });
+  if (a === 'pick') {
+    dlg.querySelectorAll('#choose input').forEach((x) => (x.checked = !!+id));
     return tally();
   }
-  if (a === 'pick' || a === 'sceneCheck') queueMicrotask(tally);
-  if (a === 'pick' || a === 'sceneCheck')
-    return document
-      .querySelectorAll('#choose input')
-      .forEach(
-        (x) =>
-          (x.checked =
-            a === 'sceneCheck'
-              ? x.dataset.scene === id
-              : +id === 0 || (+id === 1 && x.dataset.main === 'true')),
-      );
   if (a === 'start') {
-    const s = state.suites.find((s) => s.id === $('runSuite').value);
-    const ids = [...document.querySelectorAll('#choose input:checked')].map((t) => t.value);
-    if (!ids.length) throw Error('至少选择一道题');
+    const s = suite(),
+      ids = chosen();
+    if (!ids.length) throw Error('至少选一道题');
     el.disabled = true;
     try {
-      const request = {
+      await api('run', {
         repeat: Number($('repeat').value),
         agent: $('agent').value,
         via: $('via')?.value || undefined,
-        endpoint: state.agents.find((a) => a.id === $('agent').value)?.endpoint,
+        endpoint: state.agents.find((t) => t.id === $('agent').value)?.endpoint,
         version: $('version').value,
         ids,
         suite: s.id,
         rev: s.rev,
-      };
-      if (pending()) throw Error('上一组重复评测尚未结束');
-      const r = await api('run', request);
-      bid = r.id;
-      resetColumns();
-      if (request.repeat > 1 && !r.group) {
-        rememberQueue({ request, ids: [r.id] });
-        compare = [];
-      }
+      });
       dlg.close();
       await sync();
-      goto('report');
+      goto('scores');
     } finally {
       el.disabled = false;
     }
     return;
   }
   if (['resume', 'stop', 'retryPF'].includes(a)) {
-    if (a === 'stop' && !confirm('停止当前批次？已产生的结果会保留。')) return;
-    await api(a, { id: id || batch().id });
-    if (a === 'stop') rememberQueue(null);
+    if (a === 'stop' && !confirm('停下这次评测？已经判完的会留着。')) return;
+    await api(a, { id });
     await sync();
-    render();
-    return;
+    return render();
   }
-  if (a === 'connect' || a === 'editConnection')
-    return connection(a === 'connect' ? { kind: id || 'chat' } : state.agents.find((t) => t.id === id));
+  if (a === 'connect') return connection();
+  if (a === 'editConnection') return connection(state.agents.find((t) => t.id === id));
   if (a === 'probe' || a === 'saveConnection') {
     const data = {
       id,
@@ -1923,8 +1399,14 @@ async function action(el) {
       token: $('remoteToken').value,
       clearToken: $('clearSecret')?.checked,
     };
-    if (!data.name.trim()) throw Error('请填写 Agent 名称');
-    if (data.clearToken && data.token) throw Error('请选择填写密钥或无需密钥');
+    if (!data.name.trim()) throw Error('请给它起个名字');
+    if (data.kind === 'prompt') {
+      await api('profile', { name: data.name, prompt: $('agentPrompt').value });
+      dlg.close();
+      await sync();
+      return render();
+    }
+    if (data.clearToken && data.token) throw Error('填密钥，或者选不再需要密钥，只能选一个');
     const result = $('probeResult');
     const fields = [
       ...dlg.querySelectorAll('input,select,button[data-act=probe],button[data-act=saveConnection]'),
@@ -1937,14 +1419,14 @@ async function action(el) {
       const res = await api(a === 'probe' ? 'probe' : 'connection', data);
       if (!result.isConnected || !dlg.open) return;
       if (a === 'probe') {
-        result.textContent = '连接成功 · ' + res.reply;
+        result.textContent = '连上了。它回答：' + res.reply;
         return;
       }
       $('remoteToken').value = '';
       dlg.close();
       await sync();
       render();
-      toast('接入已保存，可在发起评测时选择');
+      toast('接好了，发起评测时可以选它');
     } catch (err) {
       result.textContent = '';
       if (result.isConnected && dlg.open) throw err;
@@ -1953,58 +1435,16 @@ async function action(el) {
     }
     return;
   }
-  if (a === 'runFlow') {
-    showRun();
-    const ids = suite()
-      .questions.filter((t) => sameFlow(t, question()))
-      .map((t) => t.id);
-    document.querySelectorAll('#choose input').forEach((x) => (x.checked = ids.includes(x.value)));
-    return tally();
-  }
-  if (a === 'vFilter') {
-    diffOnly = !!+id;
-    return render();
-  }
-  if (a === 'crossReport' || a === 'singleReport') {
-    const { cols } = versionSelection();
-    bid = a === 'singleReport' ? id : cols.at(-1).id;
-    resetColumns();
-    compare = a === 'singleReport' ? [] : cols.filter((b) => b.id !== bid).map((b) => b.id);
-    return goto('report');
-  }
-  if (a === 'addAgent')
-    return modal(
-      '添加指令助手',
-      field('助手名称', 'agentName') +
-        field('助手指令', 'agentPrompt', '', 8, '输入这位助手的任务、约束和输出要求') +
-        '<div class="notice">这段指令会交给 ' +
-        e(state.engine) +
-        ' 执行。</div>',
-      btn('saveAgent', '添加助手', 'plus', 'primary'),
-    );
-  if (a === 'saveAgent') {
-    await api('profile', { name: $('agentName').value, prompt: $('agentPrompt').value });
-    dlg.close();
-    await sync();
-    return render();
-  }
+  if (a === 'flow') return showFlow();
   if (a === 'svg') return flowSVG();
-  if (a === 'scene') {
-    const name = unique(suite().questions.map((q) => q.scenario))[+id];
-    if (name === question().scenario) return;
-    qid = suite().questions.find((t) => t.scenario === name).id;
-    render();
-    return;
-  }
   if (a === 'choose') {
     qid = id;
-    render();
-    document.querySelector('.suite .pad').scrollIntoView({ block: 'start' });
-    return;
+    if (dlg.open) dlg.close();
+    return goto('question');
   }
   if (a === 'copy') {
     await navigator.clipboard.writeText(question().turns[+id]);
-    return toast('已复制题面');
+    return toast('已复制');
   }
   if (a === 'edit') return edit(question());
   if (['add', 'addScene', 'addFlow'].includes(a)) {
@@ -2039,25 +1479,26 @@ async function action(el) {
     const s = suite(),
       pick = $('examScope').value,
       ids = s.questions
-        .filter((q) => (pick === 'one' ? q.id === question().id : pick === 'all' || !examOf(s, q)))
+        .filter((q) => (pick === 'one' ? q.id === question().id : pick === 'all' || !examOf(q)))
         .map((q) => q.id);
-    const r = await api('calibrate', { suite: s.id, rev: s.rev, ids });
+    await api('calibrate', { suite: s.id, rev: s.rev, ids });
     dlg.close();
-    bid = r.id;
-    resetColumns();
     await sync();
-    return goto('report');
+    return goto('scores');
   }
   if (a === 'saveExport') return saveExport();
   if (a === 'findRules') return searchRules();
   if (a === 'ruleHit') {
-    const [qidNext, key] = id.split('@');
-    qid = qidNext;
-    render();
-    return edit(question(), 'rules', key);
+    qid = id;
+    tab = 1;
+    dlg.close();
+    return goto('question');
   }
-  if (a === 'manageRules') return edit(question(), 'rules', id);
-  if (a === 'generateRules') return edit(question(), 'ai');
+  if (a === 'toggleAI') {
+    dlg.classList.toggle('withAI');
+    if (dlg.classList.contains('withAI')) $('ruleRequest').focus();
+    return;
+  }
   if (a === 'newRule' || a === 'removeRule') {
     const base = readQuestion(),
       next = structuredClone(base);
@@ -2096,7 +1537,7 @@ async function action(el) {
     if (savingRules) return;
     $('err').textContent = '';
     if (proposal && dlg.querySelector('.patchChoice:checked'))
-      throw Error('请先采纳所选建议，或取消勾选后只保存草稿');
+      throw Error('勾选的建议还没采纳。先采纳，或取消勾选');
     if (!editor.fresh && JSON.stringify(readQuestion()) === originalEdit) return dlg.close();
     savingRules = true;
     const panel = dlg.querySelector('.ruleLayout');
@@ -2104,7 +1545,7 @@ async function action(el) {
     el.disabled = true;
     try {
       await editSave();
-      toast(scratch ? '已更新预览' : '已保存到题集 R' + suite().rev);
+      toast(scratch ? '改好了，记得保存这套题' : '已保存');
     } finally {
       savingRules = false;
       panel.inert = false;
@@ -2122,7 +1563,7 @@ async function action(el) {
     return;
   }
   if (a === 'addline') {
-    if ($('group-turns').children.length >= 16) throw Error('题面最多 16 轮');
+    if ($('group-turns').children.length >= 16) throw Error('最多 16 轮');
     const g = $('group-' + id),
       node = g.lastElementChild.cloneNode(true);
     node.querySelectorAll('textarea').forEach((t) => (t.value = ''));
@@ -2138,13 +1579,13 @@ async function action(el) {
     if (
       !confirm(
         q.branch === '主线'
-          ? '删除流程「' + q.flow + '」及其全部题目？若为最后一条流程，所属场景也会删除。历史报告保留。'
-          : '确认移除这道题？历史报告保留。',
+          ? '这是主线题。删掉它，「' + q.flow + '」这条流程的题会一起删掉。以前的成绩会留着。确定吗？'
+          : '删掉这道题？以前的成绩会留着。',
       )
     )
       return;
     s.questions = s.questions.filter((t) => (q.branch === '主线' ? !sameFlow(t, q) : t.id !== q.id));
-    if (!s.questions.length) throw Error('请至少保留一个场景');
+    if (!s.questions.length) throw Error('至少要留一道题');
     qid = (
       s.questions.find((t) => sameFlow(t, q)) ||
       s.questions.find((t) => t.scenario === q.scenario) ||
@@ -2154,25 +1595,17 @@ async function action(el) {
   }
   if (a === 'new')
     return modal(
-      '用 AI 生成评测集',
-      field(
-        '产品资料、业务场景或 PRD',
-        'source',
-        '',
-        10,
-        '粘贴产品资料，说明 Agent 的任务、已有能力和业务限制。',
-      ) +
-        '<div class="split gap"><input id="file" type="file" accept=".md,.txt,.csv,.json"><small>支持 Markdown、TXT、CSV、JSON</small></div><label class="field">场景数量' +
-        select(
+      '让 AI 出一套新题',
+      field('粘贴产品资料、业务场景或 PRD', 'source', '', 10, 'AI 要帮用户做什么、能做到什么程度、有哪些规矩') +
+        `<div class="gap"><input id="file" type="file" aria-label="从文件读取" accept=".md,.txt,.csv,.json"></div><label class="field">出几个场景${select(
           'count',
           [
             ['2', '2 个场景'],
             ['1', '1 个场景'],
           ],
           '2',
-        ) +
-        '</label><div class="notice">每个场景生成 3～5 道题，包含主线、逆向与异常分支、流程图及二元标准。只提交你愿意交给模型的文字，最多 45,000 字。生成后先预览，不会覆盖原题。</div>',
-      btn('close', '取消') + btn('generate', '生成并预览', 'gen', 'primary'),
+        )}</label><p class="hint">每个场景出 3～5 道题，带评分标准。先看再存，不会动原来的题。资料会发给 ${e(state.engine)}，最多 45,000 字。</p>`,
+      btn('close', '取消') + btn('generate', '出题', 'spark', 'primary'),
     );
   if (a === 'generate')
     return loading(el, async (signal) => {
@@ -2180,7 +1613,7 @@ async function action(el) {
       scratch = s;
       qid = s.questions[0].id;
       dlg.close();
-      goto('suite');
+      goto('question');
     });
   if (a === 'discard') {
     scratch = null;
@@ -2193,11 +1626,14 @@ async function action(el) {
     sid = s.id;
     await sync();
     render();
-    return toast('新评测集已保存');
+    return toast('新题集已保存');
   }
 }
 document.addEventListener('click', (evt) => {
   const el = evt.target.closest('[data-act]');
+  // 点了菜单里的一项，或者点了菜单外面，就收起菜单。
+  for (const m of document.querySelectorAll('details.menu[open]'))
+    if (!m.contains(evt.target) || el) m.open = false;
   if (el && !el.disabled)
     action(el).catch((err) => {
       if (err.name !== 'AbortError') fail(err);
@@ -2205,9 +1641,17 @@ document.addEventListener('click', (evt) => {
 });
 document.addEventListener('keydown', (evt) => {
   if (evt.key === 'Enter' && evt.target.matches('.map [data-act]')) action(evt.target).catch(fail);
+  if (evt.key === 'Escape') document.querySelectorAll('details.menu[open]').forEach((m) => (m.open = false));
 });
+document.addEventListener(
+  'toggle',
+  ({ target }) => {
+    if (target.dataset?.keep) opened[target.open ? 'add' : 'delete'](target.dataset.keep);
+  },
+  true,
+);
 document.addEventListener('input', (evt) => {
-  if (evt.target.id === 'ruleSearch' || evt.target.id === 'ruleType') showRuleHits();
+  if (evt.target.id === 'ruleSearch') showRuleHits();
   if (evt.target.matches('.patchChoice')) {
     countChoices();
     $('err').textContent = '';
@@ -2222,105 +1666,62 @@ document.addEventListener('input', (evt) => {
   if ($('probeResult') && evt.target.closest('dialog')) $('probeResult').textContent = '';
   if (evt.target.id === 'draftname' && scratch) scratch.name = evt.target.value;
 });
-document.addEventListener('change', async (ev) => {
-  const { id, value } = ev.target;
-  if (id === 'ruleType') showRuleHits();
+document.addEventListener('change', async ({ target }) => {
+  const { id, value } = target;
   if (id === 'shareRaw') refreshPreview();
-  if (id === 'batch') ev.target.blur();
-  if (id === 'batch') {
-    bid = value;
-    resetColumns();
-    filter = 0;
-    render();
-  }
-  if (id === 'repeat' || ev.target.closest('#choose')) tally();
+  if (id === 'repeat' || target.closest('#choose')) tally();
   if (id === 'suite') {
     sid = value;
-    qid = '';
+    qid = who = '';
+    opened.clear();
+    render();
+    $('main').scrollTo(0, 0);
+  }
+  if (id === 'who') {
+    who = value;
     render();
   }
-  if (id === 'runSuite') pick();
   if (id === 'agent') {
     $('version').value = lastVersion(value);
     viaField();
     runNotice();
   }
   if (id === 'via') runNotice();
-  if (id === 'scope') {
-    scope = value;
-    render();
-  }
   if (id === 'protocol') protocolFields();
-  if (id === 'flowPick' || id === 'questionPick') {
-    qid =
-      id === 'flowPick'
-        ? suite().questions.find((t) => t.scenario === question().scenario && t.flow === value).id
-        : value;
+  if (id === 'flowPick') {
+    const [scenario, flow] = JSON.parse(value);
+    qid = suite().questions.find((t) => sameFlow(t, { scenario, flow })).id;
     render();
+    showFlow();
   }
-  if (id === 'vAgent' || id === 'vSuite' || id.startsWith('vBatch')) {
-    if (id === 'vAgent') runAgentId = value;
-    else if (id === 'vSuite') runSuiteId = value;
-    else runChoices.set(bKey(state.batches.find((t) => t.id === value)), value);
-    render();
-  }
-  if (id === 'file' && ev.target.files[0]) $('source').value = await ev.target.files[0].text();
+  if (id === 'file' && target.files[0]) $('source').value = await target.files[0].text();
 });
 async function init() {
   await sync();
-  const url = new URL(location.href).searchParams;
-  const landing =
-    state.batches.find((b) => b.id === url.get('batch')) ||
-    state.batches.find((b) => !isExam(b)) ||
-    state.batches[0];
-  bid = landing?.id;
-  // 还没有真实评测时，先看题目和标准答案。
-  if (!landing || (isExam(landing) && !url.get('batch'))) page = 'answers';
-  sid = state.suites[0].id;
-  if (url.get('page') === 'rules') page = 'suite';
-  if (navs.some((n) => n[0] === url.get('page'))) page = url.get('page');
-  if (url.has('cols'))
-    compare = unique(
-      url
-        .get('cols')
-        .split(',')
-        .filter((i) => i && i !== bid),
-    ).slice(0, 5);
-  await advance();
-  const focus = url.get('focus');
-  if (focus && page === 'report' && batch()) {
-    const t = matrix(columns()).find((t) => t.id === focus || t.key === focus);
-    if (t) {
-      focusKey = t.key;
-      unfold.add(t.key);
-    }
-  }
-  if (url.get('q')) qid = url.get('q');
-  if (url.get('suite')) sid = url.get('suite');
+  const url = new URL(location.href).searchParams,
+    old = { report: 'scores', runs: 'scores', answers: 'question', suite: 'question', rules: 'question' };
+  const asked = old[url.get('page')] || url.get('page'),
+    from = state.batches.find((b) => b.id === url.get('batch'));
+  sid = from?.suite.id || url.get('suite') || state.suites[0].id;
+  qid = url.get('q') || '';
+  tab = Math.min(2, Math.max(0, Number(url.get('tab')) || 0));
+  // 还没有成绩时，先看题目和标准答案。
+  page = ['scores', 'question', 'agents'].includes(asked) ? asked : current(suite()) ? 'scores' : 'question';
+  document.body.classList.toggle('folded', innerWidth <= 880);
   render();
-  if (
-    page === 'report' &&
-    batch()?.id === url.get('batch') &&
-    batch().rows.some((r) => r.id === url.get('log'))
-  )
-    await openDetail(url.get('log'), 2);
+  if (from?.rows.some((r) => r.id === url.get('log'))) await openDetail(url.get('log'), 2, from.id);
   api('auth')
     .then((r) => {
       auth = r.ok;
-      nav();
+      if (!dlg.open) render();
     })
     .catch(() => {});
   setInterval(async () => {
-    if (
-      (!pending() && (dlg.open || !['report', 'runs'].includes(page))) ||
-      (!state.batches.some(live) && !pending()) ||
-      (!pending() && document.activeElement?.tagName === 'SELECT')
-    )
-      return;
+    if (!state.batches.some(live) || dlg.open || document.activeElement?.tagName === 'SELECT') return;
+    if (document.querySelector('details.menu[open]')) return;
     try {
       await sync();
-      await advance();
-      if (!dlg.open && ['report', 'runs'].includes(page)) render();
+      if (!dlg.open) render();
     } catch {}
   }, 3500);
 }

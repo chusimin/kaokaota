@@ -40,7 +40,7 @@ export function setToken(id, secret) {
   else tokens.delete(id);
 }
 export async function sendTurn(a, messages, sessionId, signal, secret = tokens.get(a.id)) {
-  if (a.requiresToken && !secret) throw Error('请在 Agent 接入页重新填写密钥');
+  if (a.requiresToken && !secret) throw Error('请在「接入 AI」里重新填写密钥');
   const last = messages.at(-1);
   const payload =
     a.kind === 'chat'

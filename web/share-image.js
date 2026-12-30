@@ -1,8 +1,8 @@
 // Keep page size bounded even for multi-section PRDs with long tool payloads.
-const ink = '#183045',
-  muted = '#536b80',
-  teal = '#006e62';
-const tones = { red: '#b33336', amber: '#925208', green: teal, muted };
+const ink = '#1b1b1b',
+  muted = '#6b6b6b',
+  teal = '#14722f';
+const tones = { red: '#b3261e', amber: '#855300', green: teal, muted };
 const fonts = '-apple-system,"PingFang SC","Microsoft Yahei",sans-serif';
 const width = 1280,
   limit = 8000,
@@ -49,7 +49,7 @@ function layout(s, ctx) {
   };
   const title = (text) => {
     y += 24;
-    row(text, 32, teal, true, 0, '', 110);
+    row(text, 32, ink, true, 0, '', 110);
     y += 14;
   };
   const block = (label, text) => {
@@ -65,36 +65,36 @@ function layout(s, ctx) {
   row(s.context, 23, muted);
   row(s.time, 22, muted);
   y += 16;
-  row(s.state + '    /    ' + s.score, 27, tones[s.tone], true, 16, s.tone === 'red' ? '#ffefed' : '#e7f6f3');
-  title('01   问题定位  ·  ' + s.issues.length);
+  row(s.state + '    /    ' + s.score, 27, tones[s.tone], true, 16, s.tone === 'red' ? '#fde6e3' : '#d6f7dc');
+  title('有问题的 ' + s.issues.length + ' 条');
   if (!s.issues.length) row(s.empty, 25);
   for (const x of s.issues) {
-    row(x.title, 26, tones[x.tone], true, 12, x.tone === 'red' ? '#fff0ee' : '#fff4de', 88);
+    row(x.title, 26, tones[x.tone], true, 12, x.tone === 'red' ? '#fde6e3' : '#fdf0cf', 88);
     row(x.location, 23, muted);
     row(x.reason, 26);
     if (x.source) row('相关原文「' + x.source + '」', 24, teal);
     y += 15;
   }
-  title('02   逐项评分' + (s.grading ? '    /    判分步骤 ' + s.grading : ''));
+  title('每条怎么判的');
   row(s.success, 26);
   for (const x of s.rules) {
     y += 18;
     row(x.id + '    ' + x.type + '    /    ' + x.verdict, 25, tones[x.tone], true, 0, '', 80);
     row(x.rule, 26);
-    row(x.evidence || '暂无判分证据', 23, muted);
+    row(x.evidence || '没有写依据', 23, muted);
   }
-  block('判分备注', s.note);
-  title('03   题面与回答');
-  block('已有背景', s.background);
+  block('判分时注意', s.note);
+  title('题目和回答');
+  block('前面已经定下的', s.background);
   s.turns.forEach((t, i) => {
-    block('第 ' + (i + 1) + ' 轮  ·  用户输入', t.input);
-    row('第 ' + (i + 1) + ' 轮  ·  Agent 回答', 24, teal, true, 0, '', 52);
+    block('第 ' + (i + 1) + ' 轮  ·  用户说', t.input);
+    row('第 ' + (i + 1) + ' 轮  ·  AI 的回答', 24, muted, true, 0, '', 52);
     t.answer
       .split('\n')
       .forEach((str, j) => row(str || ' ', 25, ink, false, 0, t.lines.includes(j + 1) ? '#fff0ca' : ''));
     block('标准答案', t.reference);
   });
-  title('04   Trace  ·  ' + s.events.length + ' 步');
+  title('一共 ' + s.events.length + ' 步');
   row(s.traceNote, 23, muted);
   for (const t of s.events) {
     y += 17;
@@ -119,13 +119,13 @@ export async function reportImages(s, onProgress = () => {}) {
     canvas.height = Math.ceil(last.y + last.line + 88);
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, width, canvas.height);
-    ctx.fillStyle = '#102e3c';
+    ctx.fillStyle = '#f1f1f0';
     ctx.fillRect(0, 0, width, 146);
     ctx.textBaseline = 'top';
     ctx.font = '600 26px ' + fonts;
-    ctx.fillStyle = '#8ee6c9';
-    ctx.fillText('评镜    /    单题评测记录', margin, 29);
-    ctx.fillStyle = '#fff';
+    ctx.fillStyle = muted;
+    ctx.fillText('评镜 · 一道题的评测记录', margin, 29);
+    ctx.fillStyle = ink;
     ctx.font = '600 32px ' + fonts;
     ctx.fillText(s.id + '    ·    ' + s.state, margin, 78);
     ctx.textAlign = 'right';

@@ -25,7 +25,7 @@ export function engineReady() {
     ),
   );
 }
-// messages 是一组 { role, content }。target 是「Agent 接入」里的接口，密钥各用各的。不填就用 .env 里的模型接口。
+// messages 是一组 { role, content }。target 是「接入 AI」里的接口，密钥各用各的。不填就用 .env 里的模型接口。
 export async function chat(messages, signal, trace, title, target) {
   const started = Date.now(),
     event = trace(title, {

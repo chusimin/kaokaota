@@ -17,17 +17,3 @@ export function validateFlows(qs) {
     flows.add(key);
   }
 }
-export function versionGrid(cols) {
-  const rows = new Map();
-  for (const b of cols) {
-    for (const r of b.rows) {
-      const key = r.id + '-' + r.signature;
-      if (!rows.has(key)) rows.set(key, { key, id: r.id, name: r.name, cells: new Map() });
-      rows.get(key).cells.set(b.id, r);
-    }
-  }
-  const all = [...rows.values()].sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }));
-  const common = all.filter((t) => cols.every((b) => t.cells.get(b.id)?.grade));
-  const scores = cols.map((b) => common.filter((t) => t.cells.get(b.id).grade.pass).length);
-  return { all, common, scores };
-}

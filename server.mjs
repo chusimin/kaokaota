@@ -157,6 +157,8 @@ const assets = {
   '/rule-tools.js': ['rule-tools.js', 'text/javascript'],
   '/structure.js': ['structure.js', 'text/javascript'],
   '/app.js': ['app.js', 'text/javascript'],
+  '/ui.js': ['ui.js', 'text/javascript'],
+  '/scores.js': ['scores.js', 'text/javascript'],
   '/share.js': ['share.js', 'text/javascript'],
   '/share-image.js': ['share-image.js', 'text/javascript'],
   '/style.css': ['style.css', 'text/css'],
@@ -205,7 +207,7 @@ async function route(path, d, signal) {
   if (path === '/api/suite') {
     const next = validate(d),
       prev = state.suites.find((x) => x.id === d.id);
-    if (d.id && !prev) throw Error('评测集不存在');
+    if (d.id && !prev) throw Error('这套题不存在');
     if (prev && d.rev !== prev.rev) throw Error('另一页面已修改该题集，请刷新');
     if (prev)
       for (const q of next.questions) {
@@ -256,11 +258,11 @@ async function route(path, d, signal) {
       throw Error(
         agent.id === 'yunfan'
           ? '没有找到云帆的源码，请在 .env 里填 YUNFAN_DIR'
-          : '请在 Agent 接入页重新填写密钥',
+          : '请在「接入 AI」里重新填写密钥',
       );
     const via = agent.id === 'yunfan' && d.via ? state.agents.find((a) => a.id === d.via) : null;
     if (d.via && (via?.kind !== 'chat' || !ready(via)))
-      throw Error('云帆要用的模型接口不可用，请到 Agent 接入页检查');
+      throw Error('云帆要用的模型接口不可用，请到「接入 AI」检查');
     const target = via ? { ...agent, via } : agent;
     // 换了写作模型就是另一个版本，成绩要分开算。
     const version = string(d.version, 60) + (via ? ' · ' + via.model : '');
@@ -302,7 +304,7 @@ async function route(path, d, signal) {
       (!ready(b.agent) || hash(state.agents.find((a) => a.id === b.agent.id) || {}) !== b.build)
     )
       throw Error('接口配置已变化或缺少密钥，请核对后另开批次');
-    if (b.agent.via && !ready(b.agent)) throw Error('请先到 Agent 接入页补填密钥');
+    if (b.agent.via && !ready(b.agent)) throw Error('请先到「接入 AI」补填密钥');
     b.status = 'running';
     delete b.end;
     return start([b]);
