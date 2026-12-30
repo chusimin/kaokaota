@@ -729,7 +729,8 @@ function scopeOf(s) {
 function examOf(s, q) {
   return historyOf(s, q, isExam).find((x) => x.same && x.r.grade && !x.r.outdated);
 }
-const runLabel = (b) => b.agent.name + ' · ' + b.version + (b.model ? ' · ' + b.model : '');
+const runLabel = (b) =>
+  b.agent.name + ' · ' + b.version + (b.model && !b.version.endsWith(b.model) ? ' · ' + b.model : '');
 // 把每道题归到一类，直接回答「够不够用」。只跑一两次可能是碰巧，单独列出来，不下结论。
 function standing(s) {
   const groups = [
@@ -1348,7 +1349,10 @@ function editSave() {
   return persist(s);
 }
 // 沿用这个 Agent 上次的版本名。改过提示词、代码或模型，就换一个。
-const lastVersion = (id) => state.batches.find((b) => b.agent.id === id)?.version || 'v1';
+const lastVersion = (id) => {
+  const b = state.batches.find((t) => t.agent.id === id);
+  return b ? b.version.replace(' · ' + b.model, '') : 'v1';
+};
 function viaField() {
   const list = $('agent').value === 'yunfan' ? state.agents.filter((a) => a.kind === 'chat') : [];
   $('viaField').innerHTML = list.length

@@ -262,7 +262,9 @@ async function route(path, d, signal) {
     if (d.via && (via?.kind !== 'chat' || !ready(via)))
       throw Error('云帆要用的模型接口不可用，请到 Agent 接入页检查');
     const target = via ? { ...agent, via } : agent;
-    return start(series(suite, d.ids, target, string(d.version, 60), d.repeat));
+    // 换了写作模型就是另一个版本，成绩要分开算。
+    const version = string(d.version, 60) + (via ? ' · ' + via.model : '');
+    return start(series(suite, d.ids, target, version, d.repeat));
   }
   if (path === '/api/calibrate') {
     const suite = state.suites.find((x) => x.id === d.suite);
