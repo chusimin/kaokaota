@@ -56,7 +56,7 @@ function findLocation(r, rule, reason) {
     label: nonempty([
       '第 ' + round + ' 轮回答',
       cited ? '相关原文第 ' + cited.line + ' 行' : '未定位到具体原句',
-      step ? '第 ' + step + ' 步' : '',
+      step ? 'Trace #' + pad(step) : '',
     ]),
     anchor: 'answer-' + round + (cited ? '-' + cited.line : ''),
     quote: cited?.quote,
@@ -70,8 +70,10 @@ export function singleReport({ b, q, r }, raw = false) {
   const g = r.grade;
   const state = g
     ? g.pass
-      ? '及格'
-      : '不及格'
+      ? '任务通过'
+      : g.veto
+        ? '一票否决'
+        : '任务未通过'
     : { running: '正在执行', judging: '正在判分', queued: '尚未执行', stopped: '已停止', error: '执行中断' }[
         r.state
       ] || '尚未评分';
@@ -113,7 +115,7 @@ export function singleReport({ b, q, r }, raw = false) {
     if (failed)
       issues.push({
         tone: 'red',
-        title: '第 ' + (i + 1) + ' 步 · ' + t.title,
+        title: 'Trace #' + num + ' · ' + t.title,
         location: '执行事件报错',
         anchor: 'trace-' + num,
         reason: t.output || r.error || '此步骤未记录错误详情',
@@ -184,10 +186,11 @@ export function singleReport({ b, q, r }, raw = false) {
     tone: g ? (g.pass ? 'green' : 'red') : r.error ? 'red' : 'muted',
     score: nonempty([
       g
-        ? '必须做到 ' + (q.m.length - rules.filter((x) => x.bad && x.id[0] === 'M').length) + ' / ' + q.m.length
+        ? '必须项 ' + (q.m.length - rules.filter((x) => x.bad && x.id[0] === 'M').length) + ' / ' + q.m.length
         : '未完成判分',
-      g ? '绝对不能 碰了 ' + rules.filter((x) => x.bad && x.id[0] === 'V').length + ' 条' : '',
-      g ? '小毛病 ' + g.quality.length + ' 个' : '',
+      g ? '否决 ' + rules.filter((x) => x.bad && x.id[0] === 'V').length + ' 项' : '',
+      g ? '小毛病 ' + g.quality.length + ' 项' : '',
+      'Trace ' + events.length + ' 步',
     ]),
     issues,
     grading: grading < 0 ? '' : '#' + pad(grading + 1),
@@ -204,11 +207,11 @@ export function singleReport({ b, q, r }, raw = false) {
     })),
     events,
     traceNote: b.legacy
-      ? '这是早期的历史记录，只留下了对话。'
+      ? '该历史批次仅保留对话，未记录内部执行步骤。'
       : raw
-        ? '带上了每一步的原始输入和输出。'
-        : '没有带上每一步的原始输入和输出。',
-    empty: g ? '每条都没问题。' : '还没判完，先看已经记下的内容。',
+        ? '已包含各步骤保存的原始输入和输出。'
+        : '已包含所有步骤及判分，未附原始调用输入和输出。',
+    empty: g ? '未发现未满足项、小毛病或执行错误。' : '尚无完整判分，请以当前已记录的信息为准。',
   };
   return JSON.parse(
     JSON.stringify(info, (key, value) => (typeof value === 'string' ? safeText(value) : value)),
@@ -302,17 +305,17 @@ export function shareHTML(s) {
  .problem{border-left:3px solid;padding:12px 16px;margin:10px 0;border-radius:6px}.problem p{color:#1b1b1b}.problem a{display:inline-block;margin:0 6px}blockquote{margin:5px 0;font-size:14px;color:#6b6b6b}
  pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;background:#f7f7f6;border-radius:8px;padding:12px 16px}pre span{display:block;min-height:1.7em}pre span.hot,:target{background:#fff3d6;outline:2px solid #e6b34b}article,details{border-top:1px solid #ebebea;padding:13px 0}details pre{font-size:13px}summary{cursor:pointer}summary small,article small{display:block;margin-top:4px}.seq{font-weight:700;color:#1b1b1b;margin-right:10px}footer{text-align:center;margin:20px 0}${richCSS}
  @media(max-width:600px){main{padding:10px}header,section{padding:16px}h1{font-size:20px}nav{gap:12px}}@media print{body{background:#fff}section{padding:10px}nav{display:none}article{break-inside:avoid}pre{white-space:pre-wrap}}
- </style></head><body><main><header><strong>评镜 · 一道题的评测记录</strong><h1>${h(s.id)}　${h(s.title)}</h1><div>${badge(s.state, s.tone)}${h(s.score)}</div>
+ </style></head><body><main><header><strong>评镜　/　单题评测记录</strong><h1>${h(s.id)}　${h(s.title)}</h1><div>${badge(s.state, s.tone)}${h(s.score)}</div>
  <p>${h(s.meta)}</p><p>${h(s.context)}</p><p>${h(s.time)}</p></header>
- <nav><a href="#issues">有问题的</a><a href="#scores">每条怎么判的</a><a href="#answers">题目和回答</a><a href="#trace">每一步</a></nav>
- <section id="issues"><h2>有问题的 ${s.issues.length} 条</h2>${issueList || h(s.empty)}</section>
- <section id="scores"><h2>每条怎么判的</h2><p>${h(s.success)}</p>${s.explain ? `<p><b>怎么算的：</b>${h(s.explain)}</p>` : ''}
- ${s.rules.map((x) => `<article id="score-${x.id}">${badge(x.verdict, x.tone)}<b>${x.id}　${x.type}</b><p>${h(x.rule)}</p><small>${h(x.evidence || '没有写依据')}</small></article>`).join('')}${block('判分时注意', s.note)}</section>
- <section id="answers"><h2>题目和回答</h2>${block('前面已经定下的', s.background)}
+ <nav><a href="#issues">问题定位</a><a href="#scores">逐项评分</a><a href="#answers">题面与回答</a><a href="#trace">Trace 过程</a></nav>
+ <section id="issues"><h2>问题定位 · ${s.issues.length}</h2>${issueList || h(s.empty)}</section>
+ <section id="scores"><h2>逐项评分 ${s.grading ? `<a href="#trace-${s.grading.slice(1)}">判分步骤 ${s.grading} ↗</a>` : ''}</h2><p>${h(s.success)}</p>${s.explain ? `<p><b>怎么算的：</b>${h(s.explain)}</p>` : ''}
+ ${s.rules.map((x) => `<article id="score-${x.id}">${badge(x.verdict, x.tone)}<b>${x.id}　${x.type}</b><p>${h(x.rule)}</p><small>${h(x.evidence || '暂无判分证据')}</small></article>`).join('')}${block('判分备注', s.note)}</section>
+ <section id="answers"><h2>题面与回答</h2>${block('已有背景', s.background)}
  ${s.turns
    .map(
      (t, i) =>
-       `${block('第 ' + (i + 1) + ' 轮 · 用户说', t.input)}<h4 id="answer-${i + 1}">第 ${i + 1} 轮 · AI 的回答</h4><pre>${t.answer
+       `${block('第 ' + (i + 1) + ' 轮 · 用户输入', t.input)}<h4 id="answer-${i + 1}">第 ${i + 1} 轮 · Agent 回答</h4><pre>${t.answer
          .split('\n')
          .map(
            (l, j) =>
@@ -321,7 +324,7 @@ export function shareHTML(s) {
          .join('')}</pre>${t.reference ? `<h4>标准答案</h4><div class="md">${rich(t.reference)}</div>` : ''}`,
    )
    .join('')}</section>
- <section id="trace"><h2>一共 ${s.events.length} 步</h2><p>${h(s.traceNote)}</p>
+ <section id="trace"><h2>Trace · ${s.events.length} 步</h2><p>${h(s.traceNote)}</p>
  ${
    s.events
      .map((t) => {
@@ -330,9 +333,9 @@ export function shareHTML(s) {
          ? `<details id="trace-${t.num}"><summary>${title}</summary>${block('输入', t.input)}${block('输出', t.output)}</details>`
          : `<article id="trace-${t.num}">${title}</article>`;
      })
-     .join('') || '没有记录'
+     .join('') || '未记录 Trace'
  }</section>
- <footer>评镜 · ${h(s.batch)}　/　${h(s.id)}</footer></main></body></html>`;
+ <footer>评镜 · 单题只读快照　/　${h(s.batch)}　/　${h(s.id)}</footer></main></body></html>`;
 }
 
 export const evalSteps = [

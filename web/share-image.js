@@ -66,7 +66,7 @@ function layout(s, ctx) {
   row(s.time, 22, muted);
   y += 16;
   row(s.state + '    /    ' + s.score, 27, tones[s.tone], true, 16, s.tone === 'red' ? '#fde6e3' : '#d6f7dc');
-  title('有问题的 ' + s.issues.length + ' 条');
+  title('01   问题定位  ·  ' + s.issues.length);
   if (!s.issues.length) row(s.empty, 25);
   for (const x of s.issues) {
     row(x.title, 26, tones[x.tone], true, 12, x.tone === 'red' ? '#fde6e3' : '#fdf0cf', 88);
@@ -75,26 +75,26 @@ function layout(s, ctx) {
     if (x.source) row('相关原文「' + x.source + '」', 24, teal);
     y += 15;
   }
-  title('每条怎么判的');
+  title('02   逐项评分' + (s.grading ? '    /    判分步骤 ' + s.grading : ''));
   row(s.success, 26);
   for (const x of s.rules) {
     y += 18;
     row(x.id + '    ' + x.type + '    /    ' + x.verdict, 25, tones[x.tone], true, 0, '', 80);
     row(x.rule, 26);
-    row(x.evidence || '没有写依据', 23, muted);
+    row(x.evidence || '暂无判分证据', 23, muted);
   }
-  block('判分时注意', s.note);
-  title('题目和回答');
-  block('前面已经定下的', s.background);
+  block('判分备注', s.note);
+  title('03   题面与回答');
+  block('已有背景', s.background);
   s.turns.forEach((t, i) => {
-    block('第 ' + (i + 1) + ' 轮  ·  用户说', t.input);
-    row('第 ' + (i + 1) + ' 轮  ·  AI 的回答', 24, muted, true, 0, '', 52);
+    block('第 ' + (i + 1) + ' 轮  ·  用户输入', t.input);
+    row('第 ' + (i + 1) + ' 轮  ·  Agent 回答', 24, teal, true, 0, '', 52);
     t.answer
       .split('\n')
       .forEach((str, j) => row(str || ' ', 25, ink, false, 0, t.lines.includes(j + 1) ? '#fff0ca' : ''));
     block('标准答案', t.reference);
   });
-  title('一共 ' + s.events.length + ' 步');
+  title('04   Trace  ·  ' + s.events.length + ' 步');
   row(s.traceNote, 23, muted);
   for (const t of s.events) {
     y += 17;
@@ -124,7 +124,7 @@ export async function reportImages(s, onProgress = () => {}) {
     ctx.textBaseline = 'top';
     ctx.font = '600 26px ' + fonts;
     ctx.fillStyle = muted;
-    ctx.fillText('评镜 · 一道题的评测记录', margin, 29);
+    ctx.fillText('评镜    /    单题评测记录', margin, 29);
     ctx.fillStyle = ink;
     ctx.font = '600 32px ' + fonts;
     ctx.fillText(s.id + '    ·    ' + s.state, margin, 78);

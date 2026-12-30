@@ -109,8 +109,7 @@ test('停止或中断不再启动后面的评测', async () => {
   }
 });
 
-import { sameFlow, withFlows, validateFlows } from './web/structure.js';
-import { fair, historyOf, levelOf, missesOf, columnsOf } from './web/scores.js';
+import { sameFlow, withFlows, validateFlows, versionGrid } from './web/structure.js';
 import { remote, remoteProfile, setToken, sendTurn, ready } from './remote.mjs';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
@@ -130,34 +129,15 @@ test('旧题集自动识别两条流程，同一场景可有多条独立主线',
   assert.throws(() => validateFlows(qs2.slice(0, -2).concat(qs2.at(-1))));
   assert.throws(() => validateFlows([...qs, { ...qs[0], id: 'C0' }]));
 });
-test('成绩归类：标准改过的、没判完的不算，不到 3 次不下结论', () => {
-  const batch = (id, version, start, ...rows) => ({ id, version, start, rows });
-  const row = (id, pass, signature = 'now') => ({
-    id,
-    signature,
-    grade: pass === null ? null : { pass, failed: pass ? [] : ['M2'], quality: ['Q1'] },
-  });
-  const old = batch('a', 'v1', 1, row('A', false, 'old'), row('B', true)),
-    one = batch('b', 'v2', 3, row('A', true), row('B', null)),
-    two = batch('c', 'v2', 2, row('A', false)),
-    three = batch('d', 'v2', 4, row('A', true));
-  const runs = fair(historyOf([three, one, two, old], 'A', 'now'));
-  assert.deepEqual(
-    runs.map((x) => x.b.id),
-    ['d', 'b', 'c'],
-  );
-  assert.equal(levelOf(runs), 'mixed');
-  assert.deepEqual(missesOf(runs), { M2: 1, Q1: 3 });
-  const good = runs[0],
-    bad = runs[2];
-  assert.equal(levelOf([good, good, good]), 'steady');
-  assert.equal(levelOf([bad, bad, bad]), 'never');
-  assert.equal(levelOf([good, good]), 'few');
-  assert.equal(levelOf(fair(historyOf([one], 'B', 'now'))), 'none');
-  // 按版本合并，按每次分开，都是从早到晚。
-  const ids = (cols) => cols.map((c) => c.batches.map((b) => b.id).join());
-  assert.deepEqual(ids(columnsOf([three, one, two, old], false)), ['a', 'd,b,c']);
-  assert.deepEqual(ids(columnsOf([three, one, two, old], true)), ['a', 'c', 'b', 'd']);
+test('版本只比较共同判分题，改过标准、未完成与未选的题分开', () => {
+  const row = (id, pass, signature = 'old') => ({ id, signature, grade: pass === null ? null : { pass } });
+  const a = { id: 'old', rows: [row('A', true), row('B', false), row('C', null), row('D', false)] };
+  const b = { id: 'new', rows: [row('A', false), row('B', true, 'new'), row('C', true)] };
+  const grid = versionGrid([a, b]);
+  assert.equal(grid.all.length, 5);
+  assert.equal(grid.common.length, 1);
+  assert.deepEqual(grid.scores, [1, 0]);
+  assert.equal(versionGrid([a, { ...b, rows: [] }]).common.length, 0);
 });
 test('外部接口校验，不把密钥写入配置或在更换地址后复用', () => {
   const spec = {
