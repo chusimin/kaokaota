@@ -2284,7 +2284,7 @@ async function init() {
   if (!landing || (isExam(landing) && !url.get('batch'))) page = 'answers';
   sid = state.suites[0].id;
   if (url.get('page') === 'rules') page = 'suite';
-  if (navs.some((n) => n[0] === url.get('page'))) page = url.get('page');
+  if ([...navs.map(([k]) => k), 'answers'].includes(url.get('page'))) page = url.get('page');
   if (url.has('cols'))
     compare = unique(
       url
