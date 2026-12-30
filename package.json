@@ -1,0 +1,13 @@
+{
+  "name": "pingjing-eval",
+  "version": "1.0.0",
+  "description": "评镜：给 AI 产品助手出考卷、判卷子。每道题有标准答案、大白话评分标准和判分依据。",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node start.mjs",
+    "test": "node --test test.mjs share.test.mjs suite-export.test.mjs e2e.test.mjs"
+  }
+}

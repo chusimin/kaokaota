@@ -1,0 +1,33 @@
+{
+  "type": "object",
+  "properties": {
+    "success": {
+      "type": "string"
+    },
+    "m": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "v": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "b": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "success",
+    "m",
+    "v",
+    "b"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,93 @@
+{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "questions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "scenario": {
+            "type": "string"
+          },
+          "flow": { "type": "string" },
+          "node": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string",
+            "enum": ["主线", "是", "否"]
+          },
+          "rejoin": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["scout", "draft", "revise"]
+          },
+          "name": {
+            "type": "string"
+          },
+          "success": {
+            "type": "string"
+          },
+          "context": {
+            "type": "string"
+          },
+          "turns": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "m": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "v": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "b": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "scenario",
+          "flow",
+          "node",
+          "action",
+          "branch",
+          "rejoin",
+          "mode",
+          "name",
+          "success",
+          "context",
+          "turns",
+          "m",
+          "v",
+          "b",
+          "note"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["name", "questions"],
+  "additionalProperties": false
+}

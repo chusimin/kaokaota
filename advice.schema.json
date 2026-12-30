@@ -1,0 +1,22 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "summary": { "type": "string" },
+    "changes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "action": { "type": "string", "enum": ["add", "edit", "remove"] },
+          "target": { "type": "string" },
+          "text": { "type": "string" },
+          "reason": { "type": "string" }
+        },
+        "required": ["action", "target", "text", "reason"]
+      }
+    }
+  },
+  "required": ["summary", "changes"]
+}
