@@ -90,7 +90,7 @@ test('导出内容转义，公式不会被 Excel 执行，没有标准答案的�
   const html = suiteHTML(s, { links: true });
   assert(!html.includes('<img') && !html.includes('javascript:') && !html.includes('标准答案</h4>'));
   assert.equal(parseCSV(suiteCSV(s))[3][4], "'=1+1");
-  assert.equal(suiteFile(s, true, 'csv'), '评镜-评测集-a-b-c-R2.csv');
+  assert.equal(suiteFile(s, true, 'csv'), '考考它-评测集-a-b-c-R2.csv');
   assert(!rich('| a | b |\n|---|---|\n| <b>x</b> | **y** |\n\n```\n<script>\n```').includes('<script>'));
 });
 // 造一份判分：bad 里的编号判为有问题，其余都没问题。

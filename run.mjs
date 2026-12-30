@@ -1,6 +1,7 @@
 import { build, hash, uid, adapterOf, judge, write, json } from './engine.mjs';
 import { home, here, promptfooDir as pf } from './config.mjs';
 import { engine } from './model.mjs';
+import { brand } from './web/brand.js';
 import { mkdirSync, existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -115,9 +116,9 @@ export async function publish(b) {
   const root = home + '/' + b.id;
   const ready = b.rows.filter((r) => r.state === 'done');
   const config = {
-    description: '评镜评测台 · ' + b.suite.name + ' · ' + b.version + ' · ' + b.id,
+    description: brand + ' · ' + b.suite.name + ' · ' + b.version + ' · ' + b.id,
     sharing: false,
-    prompts: [{ raw: '{{question}}', label: '评镜评测台 · 二元评测' }],
+    prompts: [{ raw: '{{question}}', label: brand + ' · 逐条判分' }],
     providers: [{ id: 'file://' + here + 'replay.cjs', label: b.agent.name + ' · ' + b.model }],
     tests: ready.map((r) => {
       const q = b.suite.questions.find((q) => q.id === r.id);

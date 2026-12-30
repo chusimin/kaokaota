@@ -10,6 +10,25 @@ import { once } from 'node:events';
 import { setTimeout as wait } from 'node:timers/promises';
 
 const calls = [];
+// 假模型出的三道题。故意把主线标错、场景名写乱，看服务端能不能理顺。
+const drafts = ['先问清楚', '过期了怎么办', '改主意了'].map((name, i) => ({
+  scenario: i ? '别的名字' : '用户来退货',
+  flow: '随便写的',
+  node: '能退吗',
+  action: '查规定',
+  branch: i === 1 ? '主线' : '否',
+  rejoin: '结束',
+  mode: 'revise',
+  name,
+  success: '照规定答。',
+  context: '',
+  turns: ['能退吗？'],
+  answers: ['能退。'],
+  m: ['说了能退。'],
+  v: ['说不能退。'],
+  b: ['没说怎么退。'],
+  note: '',
+}));
 const fake = createServer(async (req, res) => {
   let body = '';
   for await (const part of req) body += part;
@@ -18,7 +37,9 @@ const fake = createServer(async (req, res) => {
   calls.push({ url: req.url, key: req.headers.authorization, model, text });
   // 裁判的请求里有规则。被测回答里出现「坏答案」，就判第一条没做到。
   const judging = text.includes('"规则":');
-  const content = !judging
+  const content = text.includes('AI Agent 的评测题集')
+    ? JSON.stringify({ name: '', questions: drafts })
+    : !judging
     ? '坏答案'
     : '```json\n' +
       JSON.stringify({
@@ -92,6 +113,7 @@ test('没有 Codex 时，用模型接口走完整条流程', { timeout: 30000 },
     [['M1'], ['M1']],
   );
   assert.equal(calls.length, 6);
+  assert.deepEqual(await app.api('live', { id: batch.id, qid: 'S1' }), { over: true }, '跑完就不用再问了');
   assert(
     calls.every(
       (c) => c.url === '/v1/chat/completions' && c.key === 'Bearer secret-key-1' && c.model === 'fake-1',
@@ -129,13 +151,17 @@ test('云帆换一个模型写稿：密钥各用各的，成绩按模型分开',
   writeFileSync(
     yunfan + '/src/writer.mjs',
     `export const parts = [];
-export const draft = null, revise = null;
+export const draft = async ({ doc }) => ({ sections: [{ name: '怎么测', body: doc.title + '：' + doc.ask.split('\\n')[0] }] });
+export const revise = async ({ message }) =>
+  message.includes('120～200')
+    ? { reply: '改好了', sections: [{ name: '项目背景', body: '只改了字数' }] }
+    : { reply: '另建一份', sections: [], create: { title: '检查清单', ask: '写清步骤' } };
 export async function scout({ request, signal, message }) {
   const { content } = await request({}, [{ role: 'user', content: message }], [], signal);
   return { reply: content, scenes: [], questions: [], focus: '', done: true };
 }`,
   );
-  writeFileSync(yunfan + '/ui/prddoc.js', "module.exports = { MARK: '〔待〕', mergeScenes: (a) => a };");
+  writeFileSync(yunfan + '/ui/prddoc.js', "module.exports = { MARK: '〔待〕', mergeScenes: (a) => a, merge: (a, b) => b, join: (n, s) => '# ' + n + s.map((x) => '## ' + x.name + x.body) };");
   const app = await boot(20001 + (process.pid % 20000), {
     DATA_DIR: mkdtempSync(tmpdir() + '/pingjing-e2e-'),
     YUNFAN_DIR: yunfan,
@@ -169,4 +195,41 @@ export async function scout({ request, signal, message }) {
     );
   }
   assert.deepEqual(versions, ['v1', 'v1 · writer-1']);
+  // 改旧稿的题：评测台自己加的标题不能算到云帆头上。
+  const { id } = await app.api('run', { ...run, ids: ['S6'] });
+  await app.finish(id);
+  assert.deepEqual((await app.api('detail', { id })).rows[0].answers, ['改好了\n\n修订后正文\n只改了字数']);
+  // 云帆说要另建一份文档，真产品会接着写完。只记一句「要新建」就判分，是冤枉它。
+  const made = await app.api('run', { ...run, ids: ['S4'] });
+  await app.finish(made.id);
+  assert.deepEqual((await app.api('detail', made)).rows[0].answers, ['另建一份\n\n# 检查清单## 怎么测检查清单：写清步骤']);
+});
+
+test('AI 加场景、补一道题：排好题号和主线，保存前不动原来的题', { timeout: 30000 }, async (t) => {
+  const app = await boot(20002 + (process.pid % 20000), {
+    DATA_DIR: mkdtempSync(tmpdir() + '/pingjing-e2e-'),
+    MODEL_BASE_URL: base + '/v1/',
+    MODEL_NAME: 'fake-1',
+  });
+  t.after(() => app.stop());
+  const s = (await app.api('state')).suites[0],
+    { scenario, flow } = s.questions[0],
+    ask = (kind, wish = '') => app.api('grow', { name: s.name, questions: s.questions, kind, wish, scenario, flow });
+  calls.length = 0;
+  const scene = (await ask('scene', '过期退货')).questions;
+  assert(calls[0].text.includes('出题人想考：过期退货') && calls[0].text.includes(s.questions[1].name));
+  assert.deepEqual(scene.map((q) => [q.id, q.branch, q.scenario, q.flow]), [
+    ['A0', '主线', '用户来退货', '用户来退货'],
+    ['A1', '否', '用户来退货', '用户来退货'],
+    ['A2', '否', '用户来退货', '用户来退货'],
+  ]);
+  assert.deepEqual(scene[0].answers, ['能退。'], '标准答案一起写好');
+  const [one, ...more] = (await ask('question')).questions;
+  assert.deepEqual([one.id, one.branch, one.scenario, one.flow, more.length], ['S7', '否', scenario, flow, 0]);
+  assert(calls[1].text.includes('没有说'));
+  assert.deepEqual((await app.api('state')).suites[0], s, '没点保存，题集不变');
+  const saved = await app.api('suite', { ...s, questions: [...s.questions, ...scene, one] });
+  assert.equal(saved.questions.length, s.questions.length + 4);
+  assert.equal(saved.rev, s.rev + 1);
+  await assert.rejects(app.api('grow', { name: s.name, questions: s.questions, kind: 'question', scenario: '没有', flow }), /刷新/);
 });

@@ -7,8 +7,12 @@ import {
   explainGrade,
   extraContext,
 } from './rule-tools.js';
+import { brand } from './brand.js';
+import { escaped, rich, richCSS } from './rich.js';
+import { examTold, human, isExam, ruleStates, ruleStrip, scoreTiles, traceHTML, traceStory, vizCSS } from './viz.js';
+export { rich };
 // A report contains only the selected run and question. Never serialize the parent batch.
-const safeText = (value) =>
+export const safeText = (value) =>
   String(value ?? '')
     .replace(/\bBearer\s+[a-z0-9._~+/=-]{6,}/gi, 'Bearer [已隐藏]')
     .replace(/\b(?:sk-|ghp_|github_pat_|xox[baprs]-)[\w-]{12,}/g, '[已隐藏]')
@@ -17,15 +21,8 @@ const safeText = (value) =>
       '$1[已隐藏]',
     )
     .replace(/\/(?:Users|home)\/[^/\s]+\/[^\s"'<>]*/g, '[本机路径]');
-const escaped = (s) =>
-  String(s ?? '')
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
 const pad = (n) => String(n).padStart(2, '0');
-const duration = (n) => (Number.isFinite(n) ? (n < 1000 ? n + ' ms' : (n / 1000).toFixed(1) + ' 秒') : '');
+const duration = (n) => (Number.isFinite(n) ? human(n) : '');
 const datetime = (n) => (n ? new Date(n).toLocaleString('zh-CN', { hour12: false }) : '');
 const nonempty = (a) => a.filter(Boolean).join('  ·  ');
 const labels = [titles.M, titles.V, titles.Q];
@@ -70,10 +67,10 @@ export function singleReport({ b, q, r }, raw = false) {
   const g = r.grade;
   const state = g
     ? g.pass
-      ? '任务通过'
+      ? '及格'
       : g.veto
         ? '一票否决'
-        : '任务未通过'
+        : '不及格'
     : { running: '正在执行', judging: '正在判分', queued: '尚未执行', stopped: '已停止', error: '执行中断' }[
         r.state
       ] || '尚未评分';
@@ -195,6 +192,7 @@ export function singleReport({ b, q, r }, raw = false) {
     issues,
     grading: grading < 0 ? '' : '#' + pad(grading + 1),
     success: q.success,
+    exam: isExam(b),
     explain: explainGrade(g),
     note: q.note || '',
     rules,
@@ -202,140 +200,79 @@ export function singleReport({ b, q, r }, raw = false) {
     turns: q.turns.map((input, i) => ({
       input,
       answer: r.answers[i] || '尚未记录回答',
-      reference: q.answers?.[i] || '',
+      reference: isExam(b) ? '' : q.answers?.[i] || '',
       lines: rules.filter((x) => x.location?.round === i + 1 && x.location.line).map((x) => x.location.line),
     })),
     events,
+    cells: ruleStates(q, g),
+    duration: r.duration ?? null,
+    story: traceStory({ b, q, r }, raw),
     traceNote: b.legacy
       ? '该历史批次仅保留对话，未记录内部执行步骤。'
       : raw
-        ? '已包含各步骤保存的原始输入和输出。'
-        : '已包含所有步骤及判分，未附原始调用输入和输出。',
+        ? '点开每一步能看到当时的原始输入和输出。'
+        : '点开每一步能看到时间和用量。原始的输入和输出没有附上。',
     empty: g ? '未发现未满足项、小毛病或执行错误。' : '尚无完整判分，请以当前已记录的信息为准。',
   };
   return JSON.parse(
     JSON.stringify(info, (key, value) => (typeof value === 'string' ? safeText(value) : value)),
   );
 }
-// 只支持标准答案里用到的几种写法。内容先转义，不会输出原始 HTML。
-export const richCSS =
-  '.md{border:1px solid #ebebea;border-radius:12px;padding:12px 18px;margin:6px 0;line-height:1.75;overflow-wrap:anywhere}.md>:first-child{margin-top:0}.md>:last-child{margin-bottom:0}.md p,.md ul,.md ol{margin:8px 0}.md ul,.md ol{padding-left:22px}.md .h1{font-size:18px}.md .h2{font-size:16px}.md .h{font-weight:650;margin:16px 0 6px}.md .tablewrap{overflow-x:auto;margin:8px 0}.md table{border-collapse:collapse;width:100%;background:#fff;font-size:14px}.md th,.md td{border:1px solid #ebebea;padding:7px 10px;text-align:left;vertical-align:top;min-width:76px}.md th{background:#fafafa}.md pre{white-space:pre-wrap;background:#f4f4f3;padding:10px}';
-export function rich(source) {
-  const lines = String(source ?? '').split(/\r?\n/),
-    out = [];
-  const inline = (t) =>
-    escaped(t)
-      .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
-      .replace(/&lt;br\s*\/?&gt;/g, '<br>');
-  const cells = (row) =>
-    row
-      .trim()
-      .replace(/^\||\|$/g, '')
-      .split(/(?<!\\)\|/)
-      .map((c) => inline(c.trim().replaceAll('\\|', '|')));
-  const item = /^\s*(?:[-*]|(\d+)[.、])\s+(.*)$/;
-  // 从第 i 行起，收下连续符合条件的行。
-  const take = (i, test) => {
-    let n = i;
-    while (n < lines.length && test(lines[n])) n++;
-    return lines.slice(i, n);
-  };
-  for (let i = 0; i < lines.length;) {
-    const line = lines[i],
-      heading = line.match(/^(#{1,6})\s+(.*)$/),
-      list = line.match(item);
-    if (!line.trim()) i++;
-    else if (/^\s*```/.test(line)) {
-      const body = take(i + 1, (t) => !/^\s*```/.test(t));
-      out.push('<pre>' + escaped(body.join('\n')) + '</pre>');
-      i += body.length + 2;
-    } else if (heading) {
-      out.push(`<div class="h h${heading[1].length}">${inline(heading[2])}</div>`);
-      i++;
-    } else if (/^\s*\|/.test(line) && /^\s*\|[\s:|-]+$/.test(lines[i + 1] || '')) {
-      const rows = take(i, (t) => /^\s*\|/.test(t));
-      const tr = (row, tag) =>
-        '<tr>' +
-        cells(row)
-          .map((c) => `<${tag}>${c}</${tag}>`)
-          .join('') +
-        '</tr>';
-      out.push(
-        `<div class="tablewrap"><table>${tr(rows[0], 'th')}${rows
-          .slice(2)
-          .map((r) => tr(r, 'td'))
-          .join('')}</table></div>`,
-      );
-      i += rows.length;
-    } else if (list) {
-      const ordered = Boolean(list[1]);
-      const rows = take(i, (t) => item.test(t) && Boolean(t.match(item)[1]) === ordered);
-      const body = rows.map((t) => '<li>' + inline(t.match(item)[2]) + '</li>').join('');
-      out.push(ordered ? `<ol start="${+list[1]}">${body}</ol>` : `<ul>${body}</ul>`);
-      i += rows.length;
-    } else {
-      out.push('<p>' + inline(line.replace(/^>\s?/, '')) + '</p>');
-      i++;
-    }
-  }
-  return out.join('');
-}
+// 导出的网页共用的外壳：单题分享和评测报告都用它。没有脚本，离线也能看。
+export const reportPage = (title, body) => `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+ <meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';base-uri 'none';form-action 'none'">
+ <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
+ <title>${brand} · ${escaped(title)}</title><style>
+ *{box-sizing:border-box}html{scroll-padding-top:18px;scroll-behavior:smooth}body{margin:0;background:#f1f1f0;color:#1b1b1b;font:15px/1.7 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;overflow-wrap:anywhere;-webkit-font-smoothing:antialiased;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ main{max-width:960px;margin:auto;padding:24px 18px}.card{border-radius:16px;padding:24px 30px;background:#fff;margin:0 0 16px;border:1px solid #ebebea}
+ h1,h2,h3,h4,p,pre{margin:6px 0}h1{font-size:25px;line-height:1.4;font-weight:650;margin:16px 0 4px}h2{font-size:18px;font-weight:650;margin:0 0 4px}h4{font-size:13px;color:#6b6b6b;font-weight:600;margin:16px 0 6px}small,.meta,footer{font-size:13px;color:#6b6b6b}.meta{margin:2px 0}
+ a{color:#0b6bf2;text-decoration:none;font-size:13px}a:hover{text-decoration:underline}nav{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px}nav a{background:#fff;border:1px solid #ebebea;border-radius:999px;padding:5px 14px;color:#1b1b1b}
+ .brand{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600}.brand::before{content:"";width:18px;height:18px;border-radius:5px;background:radial-gradient(circle at 45% 45%,transparent 0 3.6px,#111 3.8px 5.4px,transparent 5.6px),#c9f31d}.brand span{font-weight:400;color:#6b6b6b}
+ .num{color:#6b6b6b;font-weight:650;margin-right:12px}.verdict{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px;border-radius:12px;padding:14px 18px;margin:16px 0 14px}.verdict strong{font-size:20px;font-weight:650}.verdict span{flex:1 1 300px;font-size:14px;color:#1b1b1b}
+ .badge{display:inline-block;font-size:12.5px;border-radius:7px;padding:2px 9px;font-weight:600;white-space:nowrap}.green{background:#d6f7dc;color:#14722f}.red{background:#fde6e3;color:#b3261e}.amber{background:#fdf0cf;color:#855300}.muted{background:#f0f0ef;color:#6b6b6b}
+ .problem{border-radius:12px;padding:14px 18px;margin:10px 0;border:1px solid #f5cdc8;background:#fffafa}.problem.amber{border-color:#f0dcab;background:#fffdf6;color:#1b1b1b}.problem.red{color:#1b1b1b}.problem p{margin:6px 0}.problem .rule{color:#6b6b6b;font-size:14px}blockquote{margin:8px 0;padding:4px 12px;border-left:3px solid #e6b34b;font-size:14px;color:#4a4a4a}
+ .row{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:4px 12px;padding:12px 0;border-top:1px solid #ebebea}.row>b{color:#6b6b6b;font-size:13px;line-height:26px}.row p{margin:0}.row small{display:block;margin-top:3px}h3{font-size:14px;margin:20px 0 6px}h3 small{font-weight:400;margin-left:8px}
+ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;background:#f7f7f6;border-radius:8px;padding:12px 16px}.ask{background:#f1f6fe}.hot{background:#fff3d6;box-shadow:0 0 0 4px #fff3d6;border-radius:2px}:target:not(.card){outline:2px solid #e6b34b;outline-offset:4px;border-radius:4px}footer{text-align:center;margin:20px 0}${richCSS}${vizCSS}.vz-paper .md th,.vz-paper .md td{font-size:13px}.vz-paper{max-height:none}
+ @media(max-width:600px){main{padding:10px}.card{padding:16px}h1{font-size:20px}}@media print{body{background:#fff}main{max-width:none;padding:0}.card{padding:12px 0;border:0}nav{display:none}.row,.problem,.vz-tile{break-inside:avoid}}
+ </style></head><body><main>${body}</main></body></html>`;
 export function shareHTML(s) {
   const h = escaped;
   const badge = (text, tone) => `<span class="badge ${tone}">${h(text)}</span>`;
-  const block = (label, value) => (value ? `<h4>${label}</h4><pre>${h(value)}</pre>` : '');
   const issueList = s.issues
     .map(
-      (
-        x,
-      ) => `<article class="problem ${x.tone}"><b>${h(x.title)}</b> <a href="#${x.anchor}">${h(x.location)} ↗</a>
- <p>${h(x.reason)}</p>${x.source ? `<blockquote>相关原文「${h(x.source)}」</blockquote>` : ''}
- ${x.rule ? `<a href="#score-${x.rule}">查看 ${x.rule} 标准</a>` : ''}</article>`,
+      (x) => `<div class="problem ${x.tone}">${badge(x.title, x.tone)} <a href="#${x.anchor}">${h(x.location)} ↓</a>
+ <p>${h(x.reason)}</p>${x.source ? `<blockquote>「${h(x.source)}」</blockquote>` : ''}${x.rule ? `<div class="rule">标准是：${h(s.rules.find((t) => t.id === x.rule)?.rule)}</div>` : ''}</div>`,
     )
     .join('');
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
- <meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';base-uri 'none';form-action 'none'">
- <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">
- <title>评镜 · ${h(s.id)} · ${h(s.title)}</title><style>
- *{box-sizing:border-box}html{scroll-padding-top:18px}body{margin:0;background:#f1f1f0;color:#1b1b1b;font:15px/1.7 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;overflow-wrap:anywhere}
- main{max-width:920px;margin:auto;padding:24px 18px}header,section{border-radius:16px;padding:24px 30px;background:white;margin-bottom:16px;border:1px solid #ebebea}
- h1,h2,h3,h4,p,pre{margin:6px 0}h1{font-size:25px;line-height:1.45;margin:14px 0}h2{font-size:18px;margin-top:0}h3{font-size:15px}h4,small,footer{font-size:13px;color:#6b6b6b}header p{font-size:13px;color:#6b6b6b}header strong{color:#6b6b6b;font-weight:500}
- a{color:#0b6bf2;text-decoration:underline;text-underline-offset:3px;font-size:13px}nav{display:flex;gap:18px;flex-wrap:wrap;margin:12px 6px 20px}
- .badge{display:inline-block;font-size:13px;border-radius:7px;padding:3px 9px;font-weight:650;margin-right:8px}.green{background:#d6f7dc;color:#14722f}.red{background:#fde6e3;color:#b3261e}.amber{background:#fdf0cf;color:#855300}.muted{background:#f0f0ef;color:#6b6b6b}
- .problem{border-left:3px solid;padding:12px 16px;margin:10px 0;border-radius:6px}.problem p{color:#1b1b1b}.problem a{display:inline-block;margin:0 6px}blockquote{margin:5px 0;font-size:14px;color:#6b6b6b}
- pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;background:#f7f7f6;border-radius:8px;padding:12px 16px}pre span{display:block;min-height:1.7em}pre span.hot,:target{background:#fff3d6;outline:2px solid #e6b34b}article,details{border-top:1px solid #ebebea;padding:13px 0}details pre{font-size:13px}summary{cursor:pointer}summary small,article small{display:block;margin-top:4px}.seq{font-weight:700;color:#1b1b1b;margin-right:10px}footer{text-align:center;margin:20px 0}${richCSS}
- @media(max-width:600px){main{padding:10px}header,section{padding:16px}h1{font-size:20px}nav{gap:12px}}@media print{body{background:#fff}section{padding:10px}nav{display:none}article{break-inside:avoid}pre{white-space:pre-wrap}}
- </style></head><body><main><header><strong>评镜　/　单题评测记录</strong><h1>${h(s.id)}　${h(s.title)}</h1><div>${badge(s.state, s.tone)}${h(s.score)}</div>
- <p>${h(s.meta)}</p><p>${h(s.context)}</p><p>${h(s.time)}</p></header>
- <nav><a href="#issues">问题定位</a><a href="#scores">逐项评分</a><a href="#answers">题面与回答</a><a href="#trace">Trace 过程</a></nav>
- <section id="issues"><h2>问题定位 · ${s.issues.length}</h2>${issueList || h(s.empty)}</section>
- <section id="scores"><h2>逐项评分 ${s.grading ? `<a href="#trace-${s.grading.slice(1)}">判分步骤 ${s.grading} ↗</a>` : ''}</h2><p>${h(s.success)}</p>${s.explain ? `<p><b>怎么算的：</b>${h(s.explain)}</p>` : ''}
- ${s.rules.map((x) => `<article id="score-${x.id}">${badge(x.verdict, x.tone)}<b>${x.id}　${x.type}</b><p>${h(x.rule)}</p><small>${h(x.evidence || '暂无判分证据')}</small></article>`).join('')}${block('判分备注', s.note)}</section>
- <section id="answers"><h2>题面与回答</h2>${block('已有背景', s.background)}
- ${s.turns
-   .map(
-     (t, i) =>
-       `${block('第 ' + (i + 1) + ' 轮 · 用户输入', t.input)}<h4 id="answer-${i + 1}">第 ${i + 1} 轮 · Agent 回答</h4><pre>${t.answer
-         .split('\n')
-         .map(
-           (l, j) =>
-             `<span id="answer-${i + 1}-${j + 1}" class="${t.lines.includes(j + 1) ? 'hot' : ''}">${h(l)}</span>`,
-         )
-         .join('')}</pre>${t.reference ? `<h4>标准答案</h4><div class="md">${rich(t.reference)}</div>` : ''}`,
-   )
-   .join('')}</section>
- <section id="trace"><h2>Trace · ${s.events.length} 步</h2><p>${h(s.traceNote)}</p>
- ${
-   s.events
-     .map((t) => {
-       const title = `<b class="seq">#${t.num}</b>${h(t.title)}<small>${h(t.meta)}</small>${t.summary ? `<p>${h(t.summary)}</p>` : ''}`;
-       return t.input || t.output
-         ? `<details id="trace-${t.num}"><summary>${title}</summary>${block('输入', t.input)}${block('输出', t.output)}</details>`
-         : `<article id="trace-${t.num}">${title}</article>`;
-     })
-     .join('') || '未记录 Trace'
- }</section>
- <footer>评镜 · 单题只读快照　/　${h(s.batch)}　/　${h(s.id)}</footer></main></body></html>`;
+  const scores = ['M', 'V', 'Q']
+    .map((p) => [p, s.rules.filter((x) => x.id[0] === p)])
+    .filter(([, list]) => list.length)
+    .map(
+      ([p, list]) =>
+        `<h3>${titles[p]}<small>${ruleHints[p]}</small></h3>${list.map((x) => `<div class="row" id="score-${x.id}"><b>${x.id}</b><div><p>${h(x.rule)}</p><small>${h(x.evidence || '暂无判分证据')}</small></div><div>${badge(x.verdict, x.tone)}</div></div>`).join('')}`,
+    )
+    .join('');
+  const flags = {};
+  for (const x of s.rules)
+    if (x.location?.round) (flags[x.location.round] ||= []).push({ ...s.cells.find((c) => c.id === x.id) });
+  const answers = s.turns
+    .map((t, i) => {
+      const n = i + 1;
+      const line = (j) => `id="answer-${n}-${j + 1}"${t.lines.includes(j + 1) ? ' class="hot"' : ''}`;
+      return `<h4>第 ${n} 轮　用户说</h4><pre class="ask">${h(t.input)}</pre><h4 id="answer-${n}">第 ${n} 轮　${s.exam ? '标准答案' : 'AI 的回答'}</h4><div class="md">${rich(t.answer, line)}</div>${t.reference ? `<h4>第 ${n} 轮　标准答案</h4><div class="md plain">${rich(t.reference)}</div>` : ''}`;
+    })
+    .join('');
+  return reportPage(
+    s.id + ' · ' + s.title,
+    `<header class="card"><div class="brand">${brand}<span>单题评测记录</span></div><h1><span class="num">${h(s.id)}</span>${h(s.title)}</h1><p class="meta">${h(s.meta)}</p><p class="meta">${h(s.time)}</p>${s.exam ? `<p>${examTold}</p>` : ''}
+ <div class="verdict ${s.tone}"><strong>${h(s.state)}</strong><span>${s.explain ? `<b>怎么算的：</b>${h(s.explain)}` : h(s.empty)}</span></div>${ruleStrip(s.cells, (x) => ({ href: '#score-' + x.id }))}${scoreTiles(s.cells, s.duration)}</header>
+ <nav><a href="#issues">问题定位 ${s.issues.length}</a><a href="#scores">逐项评分</a><a href="#answers">题面与回答</a><a href="#trace">Trace 过程</a></nav>
+ <section class="card" id="issues"><h2>问题定位</h2>${issueList || `<p>${h(s.empty)}</p>`}</section>
+ <section class="card" id="scores"><h2>逐项评分</h2><p>${h(s.success)}</p>${scores}${s.note ? `<h4>判分备注</h4><pre>${h(s.note)}</pre>` : ''}</section>
+ <section class="card" id="answers"><h2>题面与回答</h2><p class="meta">${h(s.context)}</p>${s.background ? `<h4>已有背景</h4><pre>${h(s.background)}</pre>` : ''}${answers}</section>
+ <section class="card" id="trace"><h2>Trace 过程</h2><p class="meta">${h(s.traceNote)}</p>${s.events.length ? traceHTML(s.story, { answers: false, flags, state: s.state }) : '<p>没有留下过程记录。</p>'}</section>
+ <footer>${brand} · 单题只读快照　/　${h(s.batch)}　/　${h(s.id)}</footer>`,
+  );
 }
 
 export const evalSteps = [
@@ -383,7 +320,7 @@ export function guideHTML(q) {
 }
 const slug = (t) => t.replace(/[\\/:*?"<>|\s]+/g, '-');
 export const suiteFile = (s, full, type) =>
-  `评镜-评测集-${slug(s.name)}${s.rev ? '-R' + s.rev : ''}${full ? '' : '-只含题目'}.${type}`;
+  `${brand}-评测集-${slug(s.name)}${s.rev ? '-R' + s.rev : ''}${full ? '' : '-只含题目'}.${type}`;
 export function csvText(rows) {
   const cell = (t) =>
     '"' +
@@ -523,5 +460,5 @@ export function suiteHTML(s, { full = true, links = false, runs = {}, at = Date.
  <p>${full ? '每道题都写了用户怎么说、AI 该怎么答、怎么判对错。拿 AI 的回答和标准答案对照着看就行。' : '只含题目，不含标准答案和评分标准。'}</p></header>
  <section><h2>一共考哪几题</h2><div class="tablewrap"><table><tr><th>题号</th><th>题目</th>${full ? '<th>要做到什么</th>' : ''}</tr>${steps}</table></div></section>
  ${full ? `<section><h2>先看懂评分标准</h2>${guideHTML(s.questions.find((q) => q.basis))}</section>` : ''}
- ${cards}<footer>由评镜评测台导出。${real ? '附了每道题最近一次真实评测的回答和判分。' : '不含评测记录。'}</footer></main></body></html>`;
+ ${cards}<footer>由「${brand}」导出。${real ? '附了每道题最近一次真实评测的回答和判分。' : '不含评测记录。'}</footer></main></body></html>`;
 }

@@ -1,0 +1,532 @@
+/* 讲解页：投影用，字大，一屏看完一道题 */
+:root {
+  --ink: #161616;
+  --sub: #5f5f5e;
+  --line: #e4e4e2;
+  --good: #1c8a3d;
+  --bad: #d03027;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: #f4f4f2;
+  color: var(--ink);
+  font: 17px/1.6 -apple-system, 'PingFang SC', 'Microsoft Yahei', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+#learn {
+  max-width: 1560px;
+  margin: auto;
+  padding: 20px clamp(16px, 3vw, 44px) 60px;
+}
+h1,
+h2,
+p,
+ol,
+ul {
+  margin: 0;
+  padding: 0;
+}
+ol,
+ul {
+  list-style: none;
+}
+small {
+  color: var(--sub);
+  font-size: 14.5px;
+}
+button,
+.top a,
+.yours a {
+  padding: 9px 16px;
+  border: 1px solid #d9d9d7;
+  border-radius: 11px;
+  background: #fff;
+  color: inherit;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+  text-decoration: none;
+  cursor: pointer;
+}
+button:hover,
+.top a:hover,
+.yours a:hover {
+  border-color: #9b9b99;
+}
+:focus-visible {
+  outline: 3px solid #0b6bf2;
+  outline-offset: 2px;
+}
+button.dark,
+.yours a.dark {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #fff;
+}
+.top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.top a {
+  border-color: transparent;
+  background: none;
+  font-weight: 500;
+  font-size: 15px;
+}
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 18px;
+}
+h1 {
+  margin: 12px 0 4px;
+  font-size: clamp(27px, 2.6vw, 38px);
+  line-height: 1.3;
+  letter-spacing: -0.3px;
+}
+.lead {
+  margin-bottom: 18px;
+  color: var(--sub);
+}
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 14px;
+}
+.bar nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.bar nav button {
+  min-width: 112px;
+  padding: 7px 16px 8px;
+  text-align: left;
+  font-size: 18px;
+  line-height: 1.35;
+}
+.bar nav small {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+}
+.bar nav [aria-pressed='true'] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #fff;
+}
+.bar nav [aria-pressed='true'] small {
+  color: #c9c9c8;
+}
+.walk {
+  display: flex;
+  gap: 8px;
+}
+/* 五步从左到右 */
+.flow {
+  display: grid;
+  grid-template-columns: 1fr 0.95fr 1.4fr 1.15fr 0.8fr;
+  gap: 26px;
+  margin: 18px 0 0;
+}
+.step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 18px 18px 20px;
+  border: 2px solid transparent;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 1px 3px #00000012;
+}
+.step:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 34px;
+  right: -22px;
+  width: 14px;
+  height: 14px;
+  border: solid #8d8d8b;
+  border-width: 3px 3px 0 0;
+  border-radius: 2px;
+  rotate: 45deg;
+}
+.step.now {
+  border-color: #a9d200;
+}
+.step header {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 4px 11px;
+  padding-bottom: 14px;
+}
+.step header i {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: #c9f31d;
+  font: 700 18px/1 -apple-system, sans-serif;
+}
+.step h2 {
+  font-size: 22px;
+  line-height: 1.3;
+}
+.step header small {
+  grid-column: 1 / -1;
+}
+.body {
+  flex: 1;
+  transition: opacity 0.3s;
+}
+.wait {
+  background: #fafaf9;
+  box-shadow: none;
+}
+.wait .body {
+  opacity: 0;
+}
+.wait header i {
+  background: #dcdcda;
+  color: #6f6f6d;
+}
+.paper,
+.say {
+  padding: 12px 14px;
+  border-radius: 13px;
+  background: #f6f6f4;
+}
+.say + .paper {
+  margin-top: 12px;
+}
+.paper p {
+  font-size: 16px;
+}
+.say {
+  border-bottom-left-radius: 3px;
+  background: #e8f1fe;
+}
+.say p {
+  font-weight: 550;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+/* 它是怎么得出这句话的，从上到下连成一条线 */
+.how > div {
+  position: relative;
+  padding: 0 0 13px 21px;
+}
+.how > div::before {
+  content: '';
+  position: absolute;
+  top: 7px;
+  left: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #c4c4c2;
+}
+.how > div:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: 21px;
+  bottom: -3px;
+  left: 4px;
+  width: 2px;
+  background: #e4e4e2;
+}
+.how small {
+  display: block;
+  line-height: 24px;
+}
+.how p {
+  font-size: 16px;
+  overflow-wrap: anywhere;
+}
+.how .none {
+  color: var(--sub);
+}
+.how .said {
+  padding-bottom: 0;
+}
+.how .said::before {
+  background: var(--ink);
+}
+.how .said p {
+  margin-top: 3px;
+  padding: 11px 13px;
+  border-radius: 13px;
+  border-top-left-radius: 3px;
+  background: #eff7d3;
+  font-size: 17px;
+}
+.body li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 10px;
+  align-items: start;
+  padding: 11px 0;
+  border-top: 1px solid var(--line);
+}
+.body li:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.body li small {
+  display: block;
+  line-height: 1.5;
+}
+.must,
+.never {
+  padding: 0 8px;
+  border-radius: 7px;
+  font-size: 14px;
+  line-height: 27px;
+}
+.body li p .must,
+.body li p .never {
+  display: inline-block;
+  margin-right: 7px;
+}
+.must,
+.never {
+  background: #efefed;
+}
+.wrong small {
+  color: #a4231b;
+}
+svg circle {
+  fill: var(--good);
+}
+svg.no circle {
+  fill: var(--bad);
+}
+svg circle + path {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.body li svg {
+  margin-top: 3px;
+}
+.swap {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  margin-bottom: 12px;
+  padding: 3px;
+  border-radius: 12px;
+  background: #efefed;
+}
+.swap button {
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--sub);
+}
+.swap [aria-pressed='true'] {
+  background: #fff;
+  box-shadow: 0 1px 3px #0000002b;
+  color: var(--ink);
+}
+.mark {
+  margin: 4px 0 14px;
+  padding: 24px 4px;
+  border-radius: 16px;
+  text-align: center;
+  font-size: 32px;
+  font-weight: 750;
+  line-height: 1.2;
+}
+.pass {
+  background: #dcf5e2;
+  color: #146b2f;
+}
+.fail {
+  background: #fde5e2;
+  color: #a4231b;
+}
+.again {
+  width: 100%;
+  margin-top: 16px;
+  padding-inline: 8px;
+}
+/* 成绩单 */
+.sheet,
+.yours {
+  margin-top: 26px;
+  padding: 26px 30px;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 1px 3px #00000012;
+}
+.sheet h2,
+.yours h2 {
+  font-size: 25px;
+  line-height: 1.35;
+}
+.sheet > div > p {
+  max-width: 62em;
+  margin-top: 6px;
+  color: var(--sub);
+}
+table {
+  width: 100%;
+  margin: 16px 0;
+  border-collapse: collapse;
+  text-align: center;
+}
+th,
+td {
+  padding: 9px 8px;
+  border-bottom: 1px solid var(--line);
+  font-weight: 600;
+}
+thead th {
+  color: var(--sub);
+  font-size: 15.5px;
+  font-weight: 500;
+}
+thead small {
+  display: block;
+  font-size: 13px;
+}
+tbody th {
+  text-align: left;
+  white-space: nowrap;
+}
+td button {
+  padding: 7px 14px;
+  border-color: transparent;
+  line-height: 0;
+}
+td button svg {
+  width: 28px;
+  height: 28px;
+}
+td [aria-pressed='true'] {
+  border-color: var(--ink);
+}
+strong {
+  font-size: 27px;
+  white-space: nowrap;
+}
+.diff {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.diff small {
+  display: block;
+  margin-top: 4px;
+}
+.diff div {
+  padding: 13px 16px;
+  border-radius: 13px;
+  background: #f6f6f4;
+}
+.yours {
+  background: var(--ink);
+  color: #fff;
+}
+.yours ol {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 16px 0 20px;
+  counter-reset: n;
+}
+.yours li {
+  counter-increment: n;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: #2a2a29;
+}
+.yours li b {
+  display: block;
+  font-size: 19px;
+}
+.yours li b::before {
+  content: counter(n) '　';
+  color: #c9f31d;
+}
+.yours li span {
+  color: #c9c9c8;
+}
+.yours a {
+  display: inline-block;
+  margin-right: 10px;
+  border-color: #5b5b59;
+  background: none;
+}
+.yours a.dark {
+  border-color: #c9f31d;
+  background: #c9f31d;
+  color: #111;
+}
+.note {
+  margin-top: 18px;
+  color: var(--sub);
+  font-size: 14.5px;
+}
+/* 窄一点就从上到下排 */
+@media (max-width: 1180px) {
+  .flow {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+  .step:not(:last-child)::after {
+    top: auto;
+    right: auto;
+    bottom: -21px;
+    left: calc(50% - 7px);
+    rotate: 135deg;
+  }
+  .wait .body {
+    display: none;
+  }
+}
+@media (max-width: 700px) {
+  .bar nav button {
+    min-width: 0;
+  }
+  .sheet,
+  .yours {
+    padding: 20px 16px;
+  }
+  .diff,
+  .yours ol {
+    grid-template-columns: 1fr;
+  }
+  th,
+  td {
+    padding: 8px 2px;
+    font-size: 14px;
+  }
+  td button {
+    padding: 5px;
+  }
+  .yours a {
+    margin: 0 0 10px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

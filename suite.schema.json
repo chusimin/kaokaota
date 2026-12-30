@@ -45,6 +45,12 @@
               "type": "string"
             }
           },
+          "answers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "m": {
             "type": "array",
             "items": {
@@ -79,6 +85,7 @@
           "success",
           "context",
           "turns",
+          "answers",
           "m",
           "v",
           "b",

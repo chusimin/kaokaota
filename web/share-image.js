@@ -1,3 +1,5 @@
+import { brand } from './brand.js';
+import { shareHTML } from './share.js';
 // Keep page size bounded even for multi-section PRDs with long tool payloads.
 const ink = '#1b1b1b',
   muted = '#6b6b6b',
@@ -88,7 +90,7 @@ function layout(s, ctx) {
   block('已有背景', s.background);
   s.turns.forEach((t, i) => {
     block('第 ' + (i + 1) + ' 轮  ·  用户输入', t.input);
-    row('第 ' + (i + 1) + ' 轮  ·  Agent 回答', 24, teal, true, 0, '', 52);
+    row('第 ' + (i + 1) + ' 轮  ·  ' + (s.exam ? '标准答案' : 'Agent 回答'), 24, teal, true, 0, '', 52);
     t.answer
       .split('\n')
       .forEach((str, j) => row(str || ' ', 25, ink, false, 0, t.lines.includes(j + 1) ? '#fff0ca' : ''));
@@ -106,7 +108,105 @@ function layout(s, ctx) {
   }
   return pages;
 }
+// 把导出的网页原样画成图片，和网页看起来一样。太长就在两行字中间断开，分成几张。
+const paper = 960,
+  tall = 5200,
+  sharp = 2;
+function cutPoints(doc, total) {
+  const boxes = [];
+  const walk = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT),
+    range = doc.createRange();
+  while (walk.nextNode())
+    if (walk.currentNode.data.trim()) {
+      range.selectNodeContents(walk.currentNode);
+      for (const r of range.getClientRects()) boxes.push([r.top, r.bottom]);
+    }
+  for (const el of doc.querySelectorAll('.vz-tile,.vz-stage,.vz-c,.vz-tr,.vz-top,.vz-alert,.row,tr,.verdict,.problem')) {
+    const r = el.getBoundingClientRect();
+    if (r.height && r.height < 600) boxes.push([r.top, r.bottom]);
+  }
+  const cuts = [0];
+  while (total - cuts.at(-1) > tall) {
+    const start = cuts.at(-1);
+    let y = start + tall,
+      hit;
+    while ((hit = boxes.find(([a, b]) => a < y && b > y)) && hit[0] - 4 > start + 400) y = hit[0] - 4;
+    cuts.push(Math.floor(y));
+  }
+  return [...cuts, total];
+}
+export async function pageImages(html, { open = true, label = '', onProgress = () => {} } = {}) {
+  const frame = document.createElement('iframe'),
+    url = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
+  frame.setAttribute('sandbox', 'allow-same-origin');
+  frame.style.cssText = `position:fixed;left:-3000px;top:0;width:${paper}px;height:900px;border:0`;
+  frame.src = url;
+  try {
+    await new Promise((ok, no) => {
+      frame.onload = ok;
+      setTimeout(() => no(Error('图片生成超时')), 20000);
+      document.body.append(frame);
+    });
+    const doc = frame.contentDocument;
+    doc.querySelector('nav')?.remove();
+    // 图片里点不开，收起来的原文就不画了。
+    const style = doc.querySelector('style');
+    style.textContent += '*,*::before,*::details-content{animation:none!important;transition:none!important}.vz-io pre,.vz-paper{overflow:hidden!important}';
+    if (open)
+      doc.querySelectorAll('details').forEach((x) => (x.open = !x.matches('.vz-s') || Boolean(x.querySelector('.vz-io'))));
+    else doc.querySelector('#all')?.remove();
+    for (const x of doc.querySelectorAll('.vz-io pre'))
+      if (x.scrollHeight > x.clientHeight + 4) x.previousElementSibling.textContent += '（太长，图片里只放开头，全文看网页版）';
+    const total = Math.ceil(doc.querySelector('main').getBoundingClientRect().height),
+      cuts = cutPoints(doc, total),
+      files = [];
+    doc.body.prepend(style.cloneNode(true));
+    const body = new XMLSerializer()
+      .serializeToString(doc.body)
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
+    const canvas = document.createElement('canvas'),
+      ctx = canvas.getContext('2d', { alpha: false });
+    for (let i = 0; i < cuts.length - 1; i++) {
+      onProgress(i + 1, cuts.length - 1);
+      const top = cuts[i],
+        height = cuts[i + 1] - top,
+        foot = cuts.length > 2 ? 40 : 0;
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${paper}" height="${height}"><foreignObject x="0" y="${-top}" width="${paper}" height="${total}">${body}</foreignObject></svg>`;
+      const img = new Image();
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+      await img.decode();
+      canvas.width = paper * sharp;
+      canvas.height = (height + foot) * sharp;
+      ctx.scale(sharp, sharp);
+      ctx.fillStyle = '#f1f1f0';
+      ctx.fillRect(0, 0, paper, height + foot);
+      ctx.drawImage(img, 0, 0, paper, height);
+      if (foot) {
+        ctx.font = '400 13px ' + fonts;
+        ctx.fillStyle = muted;
+        ctx.textAlign = 'center';
+        ctx.fillText([label, i + 1 + ' / ' + (cuts.length - 1)].filter(Boolean).join('　'), paper / 2, height + 24);
+      }
+      const blob = await new Promise((res) => canvas.toBlob(res, 'image/png'));
+      if (!blob) throw Error('图片生成失败，请改用网页');
+      files.push(blob);
+    }
+    return files.length === 1 ? files[0] : zipImages(files);
+  } finally {
+    frame.remove();
+    URL.revokeObjectURL(url);
+  }
+}
+// 有的浏览器不让把网页画进图片，这时退回只有文字的版本。
 export async function reportImages(s, onProgress = () => {}) {
+  try {
+    return await pageImages(shareHTML(s), { label: brand + ' / ' + s.batch + ' / ' + s.id, onProgress });
+  } catch (err) {
+    console.warn('改用纯文字图片', err);
+    return textImages(s, onProgress);
+  }
+}
+async function textImages(s, onProgress) {
   const canvas = document.createElement('canvas'),
     ctx = canvas.getContext('2d', { alpha: false });
   if (!ctx) throw Error('无法创建图片，请改用单题网页');
@@ -124,7 +224,7 @@ export async function reportImages(s, onProgress = () => {}) {
     ctx.textBaseline = 'top';
     ctx.font = '600 26px ' + fonts;
     ctx.fillStyle = muted;
-    ctx.fillText('评镜    /    单题评测记录', margin, 29);
+    ctx.fillText(brand + '    /    单题评测记录', margin, 29);
     ctx.fillStyle = ink;
     ctx.font = '600 32px ' + fonts;
     ctx.fillText(s.id + '    ·    ' + s.state, margin, 78);
@@ -143,7 +243,7 @@ export async function reportImages(s, onProgress = () => {}) {
     ctx.font = '400 20px ' + fonts;
     ctx.fillStyle = muted;
     ctx.fillText(
-      '评镜   /   ' + s.batch + '   /   ' + s.id + '     ·     ' + (i + 1) + ' / ' + pages.length,
+      brand + '   /   ' + s.batch + '   /   ' + s.id + '     ·     ' + (i + 1) + ' / ' + pages.length,
       margin,
       canvas.height - 47,
     );

@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { here, home } from './config.mjs';
 import { json, hasYunfan } from './engine.mjs';
 import { withStarter } from './starter.mjs';
+import { caseSuite } from './web/cases.js';
 
 export const stateFile = home + '/state.json';
 // 不接任何 Agent 也能跑。它也是对照组：你的 Agent 应该比直接问模型更好。
@@ -25,6 +26,11 @@ function fresh() {
   const sample = here + 'examples/calibration.json';
   return { suites: [], agents: [], batches: existsSync(sample) ? json(sample) : [] };
 }
+// 五道谁都看得懂的小题，拿来考自己的 Agent。已经有了就不动它。
+export function withCases(state) {
+  if (!state.suites.some((s) => s.id === caseSuite.id)) state.suites.push(structuredClone(caseSuite));
+  return state;
+}
 export function load() {
-  return withAgents(withStarter(existsSync(stateFile) ? json(stateFile) : fresh()));
+  return withAgents(withCases(withStarter(existsSync(stateFile) ? json(stateFile) : fresh())));
 }

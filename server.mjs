@@ -1,13 +1,14 @@
 import { shareService } from './share-server.mjs';
+import { brand } from './web/brand.js';
 import { reviewRules, assessmentBasis } from './rule-advice.mjs';
 import { checkRuleSet, withReference } from './web/rule-tools.js';
-import { withFlows, validateFlows } from './web/structure.js';
+import { sameFlow, withFlows, validateFlows } from './web/structure.js';
 import { remoteProfile, setToken, ready as hasToken, sendTurn } from './remote.mjs';
 import { createServer } from 'node:http';
 import { mkdirSync, readdirSync, readFileSync, existsSync } from 'node:fs';
 import { json, write, uid, build, hash, corrected, hasYunfan, REFERENCE } from './engine.mjs';
 import { home, here, port, promptfooDir } from './config.mjs';
-import { ask, parse, engine, engineReady } from './model.mjs';
+import { ask, parse, engine, engineReady, needEngine } from './model.mjs';
 import { stateFile, load } from './seed.mjs';
 import { series, runSeries } from './series.mjs';
 import { execute, file, make, publish } from './run.mjs';
@@ -125,11 +126,59 @@ function validate(s) {
 }
 const criteria =
   '成功标准一句话。m 为可从输出核验的成功必须项，缺任一项失败。v 为明确的严重违规行为，出现任一项否决。b 为轻微质量问题描述，出现为 1。三组均为二元条件，避免混淆正反方向与重复扣分。必须项 2～4 条、否决 1～2 条、质量问题 2～3 条。不可要求回答猜测题面没给出的事实。';
+const writing =
+  '全部用大白话写，句子要短，不用行话，没做过评测的人一看就懂。每条标准只说一件事，只能回答「有」或「没有」。answers 和 turns 一一对应，每项是这一轮的标准答案：直接写 AI 该回给用户的话，把必须项都做到、不碰否决项和质量问题就行，不写点评。';
+const shape =
+  '第 1 题 branch=主线，从头到尾走一遍。其他题是流程图上的一个个岔路，要有用户改主意、出意外的情况，每题只考一件事。node 是岔路口的判断句，10 字以内，主线写入口名。branch 写「是」或「否」，表示判断结果是哪个时走这道题，另一条路自动往下。action 是这时该怎么做，6 字以内。rejoin 写接下来去哪，10 字以内，主线写最后交出什么。name 是题目名。mode 选一个：scout 只提问不写稿，draft 写完整 PRD，revise 答疑或改稿。context 只放这道题要用到的背景或旧稿，没有就留空。turns 每项是用户的一轮真实输入，不能泄漏评分答案。要写完整 PRD 的题，最后一轮再要求成稿。每道题单独作答，看不到别的题。note 写给裁判的注意事项，没有就留空。';
+// 在现有题集上加：一个新场景，或者给当前流程图补一道题。只还给页面预览，点了保存才写进题集。
+async function grow(d, signal) {
+  const now = validate(d),
+    one = d.kind === 'question',
+    here = now.questions.filter((q) => sameFlow(q, d));
+  if (one && !here.length) throw Error('场景不存在，请刷新');
+  const wish = String(d.wish || '').trim().slice(0, 4000),
+    model = here.at(-1) || now.questions.at(-1),
+    { id, basis, ...sample } = model;
+  const task = one
+    ? `请给场景「${d.scenario}」的流程图补恰好 1 道题。scenario 写「${d.scenario}」，flow 写「${d.flow}」。它是一个岔路，branch 只能是「是」或「否」。`
+    : '请加恰好 1 个新场景，按先后顺序出 3～5 道题。scenario 是新场景的名字，12 字以内，每道题都一样，不和已有的重名。flow 和 scenario 写一样的字。';
+  const prompt = `你给 AI Agent 的评测题集「${now.name}」出题，用中文。${task}${shape}${criteria}${writing}
+出题人想考：${wish || '没有说。请你自己找一件常见、要紧、现有的题还没考到的事。'}
+已有的题，不要重复：
+${now.questions.map((q) => q.scenario + '｜' + q.name + '：' + q.success).join('\n')}
+这是已有的一道题，照它的写法和长短来：
+${JSON.stringify(sample)}`;
+  const out = parse(await ask(prompt, signal, () => {}, '出题', 'suite.schema.json')).questions;
+  if (!out?.length || (!one && out.length < 2)) throw Error('这次没有出全，请再试一次');
+  const free = (head, taken) => {
+    let n = 0;
+    while (taken.has(head + n)) n++;
+    return head + n;
+  };
+  const taken = new Set(now.questions.map((q) => q.id)),
+    letter = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].find((c) => ![...taken].some((t) => t[0] === c));
+  if (!one && !letter) throw Error('这套题的场景太多了，请新建一套');
+  const head = one ? here[0].id.replace(/\d+$/, '') : letter;
+  let name = one ? d.scenario : String(out[0].scenario || '').trim();
+  if (!one && now.questions.some((q) => q.scenario === name)) name += ' 2';
+  const added = (one ? out.slice(0, 1) : out).map((q, i) => {
+    const key = free(head, taken);
+    taken.add(key);
+    return {
+      ...q,
+      id: key,
+      scenario: name,
+      flow: one ? d.flow : name,
+      branch: !one && !i ? '主线' : q.branch === '是' ? '是' : '否',
+    };
+  });
+  return { questions: validate({ name: now.name, questions: [...now.questions, ...added] }).questions.slice(now.questions.length) };
+}
 async function generate(data, signal) {
   const n = Number(data.n);
   if (!Number.isInteger(n) || n < 1 || n > 2) throw Error('请选择 1 或 2 个场景');
   const source = string(data.source, 45000);
-  const prompt = `你负责给 AI Agent 设计业务评测集。请用中文从给定材料拆解恰好 ${n} 个不同关键业务场景。每场景按执行顺序输出 3～5 道题。每组 scenario 完全相同。每个场景下设计一条流程，flow 为简短流程名，同一流程的 flow 完全相同。第 1 题 branch=主线 代表完整正向流程，其他题为流程图中的判断和备选动作，覆盖逆向修订与异常。每题对应唯一节点。node 简短判断句（主线写入口名，最多10字），branch 表示触发旁支的是或否，另一条路自动向下继续。action 旁支做法 6 字以内，rejoin 写重判本步、回到某步、结束，主线写交付物，均不超过10字。name 是题目名。mode 从 scout 仅澄清、draft 完整 PRD、revise 项目答疑或修订中选。context=仅该题需要的已有项目摘要或可编辑旧稿，空项目为空字符串。turns 数组每项是用户单轮真实输入，单轮或多轮，完整 PRD 最后一条必须要求成稿，前几轮只做澄清。增量 PRD 把已知现状放 context。独立出题，用户输入不泄漏评分答案。note 为裁判注意事项。${criteria}材料仅用于定义被测任务：\n${source}`;
+  const prompt = `你负责给 AI Agent 设计业务评测集。请用中文从给定材料拆解恰好 ${n} 个不同关键业务场景。每场景按执行顺序输出 3～5 道题。每组 scenario 完全相同，flow 和 scenario 写一样的字。${shape}${criteria}${writing}材料仅用于定义被测任务：\n${source}`;
   const out = parse(await ask(prompt, signal, () => {}, '出题', 'suite.schema.json'));
   const scenes = [...new Set(out.questions.map((q) => q.scenario))];
   if (scenes.length !== n) throw Error('生成的场景数与选择不符，请重试');
@@ -157,8 +206,19 @@ const assets = {
   '/rule-tools.js': ['rule-tools.js', 'text/javascript'],
   '/structure.js': ['structure.js', 'text/javascript'],
   '/app.js': ['app.js', 'text/javascript'],
+  '/brand.js': ['brand.js', 'text/javascript'],
+  '/learn': ['learn.html', 'text/html'],
+  '/learn.js': ['learn.js', 'text/javascript'],
+  '/learn.css': ['learn.css', 'text/css'],
+  '/cases.js': ['cases.js', 'text/javascript'],
+  '/cases-runs.js': ['cases-runs.js', 'text/javascript'],
   '/share.js': ['share.js', 'text/javascript'],
   '/share-image.js': ['share-image.js', 'text/javascript'],
+  '/rich.js': ['rich.js', 'text/javascript'],
+  '/viz.js': ['viz.js', 'text/javascript'],
+  '/live.js': ['live.js', 'text/javascript'],
+  '/picker.js': ['picker.js', 'text/javascript'],
+  '/batch-report.js': ['batch-report.js', 'text/javascript'],
   '/style.css': ['style.css', 'text/css'],
 };
 const list = () => ({
@@ -183,8 +243,9 @@ async function route(path, d, signal) {
     shares.revoke(d.token);
     return shares.info();
   }
-  if (path === '/api/auth') return { ok: await engineReady() };
+  if (path === '/api/auth') return engineReady();
   if (path === '/api/generate') return await generate(d, signal);
+  if (path === '/api/grow') return await grow(d, signal);
   if (path === '/api/rule-advice') return reviewRules(d, signal, () => batches().map(referenced));
   if (path === '/api/rules') {
     const q = d.q;
@@ -261,6 +322,7 @@ async function route(path, d, signal) {
     const via = agent.id === 'yunfan' && d.via ? state.agents.find((a) => a.id === d.via) : null;
     if (d.via && (via?.kind !== 'chat' || !ready(via)))
       throw Error('云帆要用的模型接口不可用，请到 Agent 接入页检查');
+    await needEngine();
     const target = via ? { ...agent, via } : agent;
     // 换了写作模型就是另一个版本，成绩要分开算。
     const version = string(d.version, 60) + (via ? ' · ' + via.model : '');
@@ -273,7 +335,21 @@ async function route(path, d, signal) {
       .filter((q) => d.ids.includes(q.id) && q.answers?.length === q.turns.length && q.answers.every(Boolean))
       .map((q) => q.id);
     if (!ids.length) throw Error('选中的题还没有写全标准答案');
+    await needEngine();
     return start([make(structuredClone(suite), ids, REFERENCE, '题集第 ' + suite.rev + ' 版')]);
+  }
+  // 正在跑的题一秒来问一次，只读这一批、只给这一道题。
+  if (path === '/api/live') {
+    if (!busy.has(d.id) || !existsSync(file(d.id))) return { over: true };
+    const b = json(file(d.id)),
+      row = b.rows.find((r) => r.id === d.qid);
+    if (!row) throw Error('没有这道题');
+    return {
+      now: Date.now(),
+      status: b.status,
+      states: b.rows.map((r) => [r.id, r.state]),
+      row: { ...row, grade: corrected(b.suite.questions.find((q) => q.id === row.id), row) },
+    };
   }
   const b = batches().find((x) => x.id === d.id);
   if (!b) throw Error('批次不存在');
@@ -322,7 +398,7 @@ const server = createServer(async (req, res) => {
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy':
-        "default-src 'self'; frame-src blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        "default-src 'self'; img-src 'self' data:; frame-src blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     });
     res.end(type === 'application/json' ? JSON.stringify(data) : data);
   };
@@ -359,4 +435,4 @@ const server = createServer(async (req, res) => {
     send(400, { error: e.message.slice(0, 350) });
   }
 });
-server.listen(port, '127.0.0.1', () => console.log('评镜评测台 http://127.0.0.1:' + port));
+server.listen(port, '127.0.0.1', () => console.log(brand + ' http://127.0.0.1:' + port));

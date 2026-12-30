@@ -1,9 +1,9 @@
 // 出题、判分和「直接问模型」都从这里调用模型。每次调用都是一次独立会话。
-import { spawn, execFile } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { here, home, api } from './config.mjs';
 import { remoteProfile, sendTurn } from './remote.mjs';
+import { explain, hints, options, start, status, stop as end } from './codex.mjs';
 
 const empty = join(home, 'empty');
 const profile = api
@@ -17,13 +17,11 @@ const profile = api
   : null;
 export const engine = api ? api.model : 'Codex CLI';
 
-export function engineReady() {
-  if (api) return Promise.resolve(true);
-  return new Promise((resolve) =>
-    execFile('codex', ['login', 'status'], { timeout: 6000 }, (err, out, log) =>
-      resolve(!err && /logged in|ChatGPT/i.test(out + log)),
-    ),
-  );
+export const engineReady = async () => (api ? { ok: true } : status());
+// 没装或没登录就别开跑，省得每道题都记一次失败。
+export async function needEngine() {
+  const { ok, why } = await engineReady();
+  if (!ok && hints[why]) throw Error(hints[why]);
 }
 // messages 是一组 { role, content }。target 是「Agent 接入」里的接口，密钥各用各的。不填就用 .env 里的模型接口。
 export async function chat(messages, signal, trace, title, target) {
@@ -55,33 +53,30 @@ export function ask(text, signal, trace, title, schema) {
     : '';
   return chat([{ role: 'user', content: text + format }], signal, trace, title);
 }
-function codex(text, signal, trace, title, schema) {
+async function codex(text, signal, trace, title, schema) {
+  const flags = await options();
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(Error('已停止'));
     mkdirSync(empty, { recursive: true });
     const started = Date.now(),
       event = trace(title, { input: text, status: 'running' });
     const args = [
-      ...['exec', '--ignore-user-config', '--skip-git-repo-check', '--ephemeral', '--no-subagents'],
-      ...['--web-search', 'disabled', '--sandbox', 'read-only', '--disable', 'shell_tool'],
-      ...['--effort', 'low', '--json'],
+      ...['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '--disable', 'shell_tool', '--json'],
+      ...flags,
       ...(schema ? ['--output-schema', join(here, schema)] : []),
       '-',
     ];
-    const sub = spawn('codex', args, {
-      cwd: empty,
-      env: { ...process.env, RUST_LOG: 'error' },
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
+    const sub = start(args, empty);
     let result = '',
       buffer = '',
       error = '',
+      log = '',
       reason = '',
       usage,
       done = false;
     const kill = (why) => {
       reason = why;
-      sub.kill('SIGTERM');
+      end(sub);
     };
     const stop = () => kill('已停止');
     const timer = setTimeout(() => kill('Codex 调用超时'), 300000);
@@ -111,13 +106,12 @@ function codex(text, signal, trace, title, schema) {
             done = true;
           }
           if (e.type === 'turn.failed') error = e.error?.message || 'Codex 失败';
+          if (e.type === 'error') log += e.message || '';
         } catch {}
       }
     });
-    sub.stderr.on('data', (chunk) => {
-      if (/usage limit|quota|rate.limit/i.test(chunk)) error = 'Codex 可用额度不足或调用受限';
-    });
-    sub.on('error', () => (reason = '没找到 codex 命令。请先安装并登录 Codex CLI，或在 .env 里填模型接口'));
+    sub.stderr.on('data', (chunk) => (log = (log + chunk).slice(-8000)));
+    sub.on('error', () => (reason = hints.missing));
     sub.on('close', (code) => {
       clearTimeout(timer);
       signal?.removeEventListener('abort', stop);
@@ -126,9 +120,7 @@ function codex(text, signal, trace, title, schema) {
         reason ||
         (!broken
           ? ''
-          : /quota|limit|额度/.test(error)
-            ? 'Codex 额度或调用频率受限'
-            : 'Codex 未返回完整结果，请检查登录状态和连接。' + error.slice(0, 160));
+          : explain(error + log) || 'Codex 没有答完，请检查网络，再试一次。' + error.slice(0, 160));
       trace(
         title,
         { status: err ? 'error' : 'ok', ms: Date.now() - started, output: err || result, usage },

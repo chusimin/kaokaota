@@ -39,6 +39,8 @@ export async function yunfan(q, signal, trace, record, agent) {
   const say = (who, text) => m.chat.push({ who, text });
   let phase = '',
     writing = false,
+    extra = '',
+    open = m,
     queue = Promise.resolve();
   const reply = (messages, limit, title) =>
     agent.via
@@ -66,9 +68,22 @@ export async function yunfan(q, signal, trace, record, agent) {
     progress: (e) => {
       if (e.type === 'start' && writing) phase = '写作 · ' + (parts[e.index]?.title || '全稿一致性自查');
       if (e.type === 'part')
-        trace('合并章节 · ' + parts[e.index].title, { output: show('本步内容', e.sections) });
+        trace('合并章节 · ' + (extra || parts[e.index].title), { output: show('本步内容', e.sections) });
       if (e.type === 'retry') trace('工作台自动重试', { output: e.why });
     },
+  };
+  // 云帆说要另建一份文档时，真产品会接着把它写出来（ui/docs.js 的 runPrd）。这里照做，不然没写完就判分了。
+  // 新建的如果是 PRD，真产品会先回头问需求，那就停在这里等用户。
+  const fresh = async ({ title, ask }, message, n) => {
+    if (/PRD|产品需求文档/i.test(title)) return '新建文档《' + title + '》，先问清需求再写';
+    open = { id: 'new' + n, title, kind: 'doc', ask: [ask, message].filter(Boolean).join('\n'), sections: [], history: [], questions: [] };
+    p.docs.push(open);
+    extra = title;
+    phase = '写作 · ' + title;
+    const r = await draft({ ...ctx, doc: open, ask: open.ask });
+    extra = '';
+    open.sections = r.sections;
+    return show(title, open.sections);
   };
   trace('载入云帆工作台', {
     output: '隔离项目，不读取真实项目。' + (q.context ? '\n已提供背景\n' + q.context : '\n空项目'),
@@ -88,7 +103,7 @@ export async function yunfan(q, signal, trace, record, agent) {
       text = [
         r.reply,
         ...x.scenes.map((s) => '场景 · ' + s.name),
-        ...r.questions.map((o) => [o.q, ...(o.options || [])].join(' / ')),
+        ...r.questions.map((o) => [o.q, ...(o.options || []).map((x) => '- ' + x)].join('\n')),
       ].join('\n');
       say('a', r.reply);
     } else if (q.mode === 'draft') {
@@ -105,13 +120,18 @@ export async function yunfan(q, signal, trace, record, agent) {
       if (r.check?.failed) trace('自查未完成', { status: 'error', output: r.check.why });
     } else {
       phase = '答疑与修订 · 第 ' + (i + 1) + ' 轮';
-      const r = await revise({ ...ctx, message });
-      m.sections = D.merge(m.sections, r.sections);
+      const r = await revise({ ...ctx, doc: open, message });
+      open.sections = D.merge(open.sections, r.sections, open !== m);
       say('a', r.reply);
+      // 只有题目给的那段旧稿时，标题是评测台加的。不带出来，免得被当成 AI 乱改。
+      const [first, ...rest] = m.sections,
+        bare = open === m && q.context && !rest.length && first?.name === '项目背景';
       text = [
         r.reply,
-        r.sections.length ? '修订后正文\n' + show(p.name, m.sections) : '',
-        r.create ? '拟新建文档 ' + r.create.title : '',
+        r.sections.length
+          ? '修订后正文\n' + (bare ? first.body.replaceAll(D.MARK, '【待确认】') : show(open.title || p.name, open.sections))
+          : '',
+        r.create ? await fresh(r.create, message, i + 1) : '',
       ]
         .filter(Boolean)
         .join('\n\n');
