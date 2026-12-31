@@ -78,7 +78,8 @@ test('中断、未评分和历史对话保留实际状态', () => {
   assert.match(singleReport(x).traceNote, /历史/);
 });
 test('只读链接只开放所选报告，可撤销且按时失效', async (t) => {
-  const shares = shareService(() => [{ address: '127.0.0.1', netmask: '255.0.0.0' }], 350);
+  const local = () => [{ address: '127.0.0.1', netmask: '255.0.0.0' }],
+    shares = shareService(local);
   const { b } = fixture(),
     spec = { qid: 'D1', raw: false, address: '127.0.0.1' };
   t.after(() => shares.info().links.forEach((l) => shares.revoke(l.token)));
@@ -95,9 +96,11 @@ test('只读链接只开放所选报告，可撤销且按时失效', async (t) =
   shares.revoke(a.token);
   await assert.rejects(fetch(a.url));
   assert.equal(shares.info().links.length, 0);
-  const second = await shares.open(b, spec);
+  // 到期的另开一份来测。有效期太短，电脑忙的时候上面的检查还没做完就过期了。
+  const brief = shareService(local, 350),
+    second = await brief.open(b, spec);
   await wait(420);
-  assert.equal(shares.info().links.length, 0);
+  assert.equal(brief.info().links.length, 0);
   await assert.rejects(fetch(second.url));
 });
 test('多页 PNG 文件打包为单个 zip', async () => {
