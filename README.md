@@ -35,8 +35,8 @@ codex login
 **3. 下载并启动。** 不用安装其他依赖。
 
 ```sh
-git clone https://github.com/chusimin/pingjing-eval.git
-cd pingjing-eval
+git clone https://github.com/chusimin/kaokaota.git
+cd kaokaota
 npm start
 ```
 
