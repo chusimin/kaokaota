@@ -1,3 +1,6 @@
+import {makeOnline} from './online.js';
+import { makeLoop } from './loop.js';
+import {paper,sheet,comparisonHTML} from './blind.js';
 import {
   singleReport,
   shareHTML,
@@ -74,6 +77,7 @@ const paths = {
   back: 'M20 12H4m6-6-6 6 6 6',
   down: 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
   copy: 'M9 9h12v12H9zM15 6V3H3v12h3',
+  chat: 'M4 4h16v12h-9l-5 4v-4H4zM8 8.5h8M8 12h5',
   arrow: 'M8 5l7 7-7 7',
   gen: 'M10 3l2.5 7L20 12l-7.5 2L10 21l-2.5-7L1 12l6.5-2zM19 2v5m-2.5-2.5h5',
 };
@@ -172,11 +176,15 @@ function download(name, text, type = 'text/plain') {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
+// [页面, 名字, 图标, 组名]。组名只写在每组第一项上。
 const navs = [
-  ['answers', '评测集', 'flow'],
-  ['report', '成绩单', 'chart'],
-  ['runs', '版本对比', 'run'],
+  ['answers', '评测集', 'flow', '前期准备'],
   ['agents', 'Agent 接入', 'agent'],
+  ['report', '成绩单', 'chart', '看成绩'],
+  ['runs', '版本对比', 'run'],
+  ['analysis', '问题分析', 'search', '复盘'],
+  ['library', '失败案例库', 'flag'],
+  ['online', '线上日志', 'chat'],
   ['setup', '设置', 'setup'],
 ];
 // 左上角选的那个 Agent。评测集里的成绩、成绩单、版本对比和发起评测都跟着它走。
@@ -209,8 +217,8 @@ function going() {
 function nav() {
   $('nav').innerHTML =
     `<div class="logo"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="7" fill="#c9f31d"/><path d="M6.8 12.6l3.6 3.6 7-8" fill="none" stroke="#111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>${brand}<span>Agent 评测</span></div><label class="whom"><small>正在考谁</small>${select('who', [...contenders(), ['+', '＋ 接入新的 Agent']], agentId)}</label>${btn('run', '发起评测', 'play', 'primary')}${navs
-      .map(([k, t, i]) => {
-        const item = btn('nav', t, i, (k === page ? 'on ' : '') + k, k);
+      .map(([k, t, i, group]) => {
+        const item = (group ? `<div class="navlabel">${group}</div>` : '') + btn('nav', t, i, (k === page ? 'on ' : '') + k, k);
         return k === 'setup' ? `<div class="foot"><a href="/learn" target="_blank">${ico('list')}新手讲解</a>${item}</div>` : k === 'report' ? item.replace('</button>', going() + '</button>') : item;
       })
       .join('')}`;
@@ -222,15 +230,16 @@ function noRuns() {
   );
 }
 function render() {
-  if (page === 'report' && !bid) bid = mine()[0]?.id || '';
+  const inLoop=['analysis','library'].includes(page);
+  if ((page === 'report'||inLoop) && !bid) bid = mine()[0]?.id || '';
   // 从别处点进来看某一批时，左上角跟着换成那一批的 Agent。
-  const seen = page === 'report' && state.batches.find((b) => b.id === bid);
+  const seen = (page === 'report'||inLoop) && state.batches.find((b) => b.id === bid);
   if (seen && !isExam(seen) && seen.agent.id !== agentId) {
     agentId = seen.agent.id;
     scope = null;
   }
   const params = new URLSearchParams({ page });
-  if (page === 'report' && batch()) {
+  if ((page === 'report'||inLoop) && batch()) {
     params.set('batch', batch().id);
     if (focusKey) params.set('focus', focusKey);
     if (compare !== null) params.set('cols', compare.join(','));
@@ -244,14 +253,16 @@ function render() {
   }
   history.replaceState(null, '', '?' + params);
   nav();
-  const blank = page === 'runs' ? !mine().length : page === 'report' && !seen;
+  const blank = page === 'runs' ? !mine().length : (page === 'report'||inLoop) && !seen;
   $('view').innerHTML = blank
     ? noRuns()
-    : { report, runs, answers: answersPage, agents, setup }[page]();
+    : inLoop ? '<div id="lpRoot" class="lp">正在整理问题…</div>' : {online:()=>'<div id="obs" class="obs">正在读取使用日志…</div>', report, runs, answers: answersPage, agents, setup }[page]();
   if ($('matrixscroll')) {
     $('matrixscroll').scrollLeft = left;
     $('matrixscroll').scrollTop = top;
   }
+  if(page==='online')online.mount().catch(fail);
+  if (inLoop&&!blank)loop.mount().catch(fail);
   hydrate();
 }
 async function sync() {
@@ -479,7 +490,7 @@ function report() {
     head(
       '成绩单',
       b.suite.name + '　/　' + b.agent.name + '　/　' + groupTitle,
-      btn('csv', '导出对照表', 'down') + btn('export', '本次报告', 'list') + pfLink(b),
+      btn('lpOpen', '问题分析', 'search', '', b.id) + btn('blind', '双人校准') + btn('csv', '导出对照表', 'down') + btn('export', '本次报告', 'list') + pfLink(b),
     ) +
     `<div class="box comparebar"><div class="comparecard"><div class="split"><div class="flex grow">${select('batch', list, b.id)}${status(b)}</div><div class="tools">${btn('solo', cols.length === 1 ? '最近三次' : '只看当前', '', 'slim')}${btn('chooseBatches', '对比批次 · ' + cols.length, 'chart', 'slim')}</div></div>
  ${scoreCard(b)}
@@ -700,7 +711,7 @@ function runs() {
     head(
       '版本对比',
       '每列是一个版本最近的一批，可以在列头换。变化都是和最左边那列比。',
-      cols.length <= 6 ? btn('crossReport', '逐条对照评分标准', 'chart') : '',
+      (cols.length>1 ? btn('lpOpen', '分析差异', 'search', '', cols.at(-1).id + '@' + cols[0].id):'') + (cols.length <= 6 ? btn('crossReport', '逐条对照评分标准', 'chart') : ''),
     ) +
     `<div class="box reporttable"><div class="split matrixbar"><div class="flex grow"><b>题集</b>${select(
    'vSuite',
@@ -1090,7 +1101,7 @@ async function checkEngine() {
   const r = await api('auth');
   auth = r.ok;
   authWhy = r.why || '';
-  if (page === 'setup') render();
+  if (page === 'setup' || page === 'agents') render();
   else nav();
 }
 // 平时不用管的东西都放这里。
@@ -1137,7 +1148,7 @@ function agents() {
     ) +
     `<div class="box pad"><div class="split"><div><h2>连接你的 Agent</h2><p class="sub gap">支持多轮对话。接入后可直接在「发起评测」中选择。</p></div></div>
   <div class="connections">${['chat', 'json'].map((kind, i) => `<button data-act="connect" data-id="${kind}">${ico('agent', 24)}<span><b>${i ? 'HTTP JSON 接口' : 'OpenAI 兼容接口'}</b><small>${i ? '提交 input、messages 和 sessionId，自定义回答字段' : '填写对话接口地址、模型名和可选密钥'}</small></span>${ico('arrow')}</button>`).join('')}</div></div>
-  <div class="split space"><h3>已接入 · ${state.agents.length}</h3>${tag(state.engine + (auth ? ' 可用' : ' 没连上'), auth ? 'good' : 'warn')}</div>` +
+  <div class="split space"><h3>已接入 · ${state.agents.length}</h3>${auth === null ? tag('正在检查 ' + state.engine) : tag(state.engine + (auth ? ' 可用' : ' 没连上'), auth ? 'good' : 'warn')}</div>` +
     state.agents
       .map(
         (a) =>
@@ -1532,7 +1543,7 @@ function showRun(one = false, agent = state.agents.some((a) => a.id === agentId)
         ['3', '3 次'],
       ],
       '1',
-    )}</label><b class="green" id="tally"></b></div><div class="notice" id="runNotice"></div><div id="choose"></div>`,
+    )}</label><b class="green" id="tally"></b></div><div class="notice" id="runNotice"></div><label class="check"><input id="lpAuto" type="checkbox">考完接着让 AI 分析错在哪，会多用一点额度</label><div id="choose"></div>`,
     btn('close', '取消') + btn('start', '开始评测', 'play', 'primary'),
   );
   viaField();
@@ -1769,6 +1780,7 @@ function inspect(i) {
   modal(log.title, log.body, log.foot, true);
   // 三个标签一样宽，换标签时位置不动。
   dlg.classList.add('detailPanel');
+  if(i===2)loop.mark(detail);
   followFrom(dlg, i === 2 && live(detail.b) && running(detail.r));
   if (live(detail.b)) watch();
 }
@@ -1778,6 +1790,7 @@ function repaint() {
     morphHTML(dlg.querySelector('.modalbody'), log.body);
     morphHTML(dlg.querySelector('.modalfoot'), '<span class="dialogerror" id="err"></span>' + log.foot);
   });
+  if(detail.tab===2&&detail.r.grade)loop.mark(detail);
 }
 // 这一批还在跑：用时每四分之一秒走一格，新的步骤一秒问一次。
 function watch() {
@@ -1920,7 +1933,7 @@ function logPage() {
     body: `<div class="logtop"><p class="sub">${e([b.agent.name, b.version, b.suite.name + ' R' + b.suite.rev, time(b.start), i !== 2 && '用时 ' + ms(r.duration), r.method && '裁判 ' + r.method].filter(Boolean).join(' · '))}</p>
  ${g || i !== 2 || !running(r) ? `<div class="scoreline ${g ? (g.pass ? 'good' : 'bad') : ''}"><strong>${verdict}</strong><span>${e(plainGrade(g) || '还没有判分。')}</span></div>` : ''}</div>
  ${exam ? `<div class="notice amber">${examTold}</div>` : ''}${i === 2 ? '' : errors}<div class="space">${tabs('detail', ['判分依据', paired ? '对照标准答案' : exam ? '题目和标准答案' : '题面与回答', 'Trace'], i)}</div>
- ${i ? faults(rules, (x) => spots[x.id] && btn('jumpIssue', i === 2 ? '看是哪一步' : '看它的原话', '', 'text slim spot', spots[x.id])) : ''}${views[i]()}`,
+ ${i===2?loop.traceMenu(detail):i ? faults(rules, (x) => spots[x.id] && btn('jumpIssue', '看它的原话', '', 'text slim spot', spots[x.id])) : ''}${views[i]()}`,
     foot:
       `<span class="footleft">${btn('webShare', '分享网页', 'open', '', i)}${btn('imgShare', '导出图片', 'down', '', i)}</span>` +
       btn('refreshDetail', '刷新', '', '', i) +
@@ -2083,6 +2096,8 @@ dlg.addEventListener('close', () => {
 async function action(el) {
   const id = el.dataset.id,
     a = el.dataset.act;
+  if (a.startsWith('obs'))return online.action(a,id,el);
+  if (a.startsWith('lp')) return loop.act(a, id, el);
   if (a === 'close') {
     if (!savingRules && (await discardEdit())) dlg.close();
     return;
@@ -2107,6 +2122,20 @@ async function action(el) {
     bid = id;
     resetColumns();
     return goto('report');
+  }
+  if (a === 'blind') {
+    const p = paper(await api('detail', { id: batch().id }));
+    modal('双人校准 · ' + p.items.length + ' 题',
+      '<p>请两个人各打一遍分，看看标准是不是谁来判都一样。不会改动成绩。</p><ol class="connect"><li><b>下载评分表，发给两个人</b><p class="sub">里面有题目、AI 的完整回答和标准，没有现在的分数。发之前先确认内容能给别人看。</p><button id="blankSheet">下载评分表</button></li><li><b>两个人各自打分</b><p class="sub">用浏览器打开，填完点「保存判分文件」，发回给你。</p></li><li><b>选上两份文件，看哪里不一样</b><p><label class="btn">选两份文件<input id="ratings" class="unseen" type="file" accept=".json" multiple></label></p></li></ol><div id="agreement" aria-live="polite"></div>');
+    $('blankSheet').onclick=()=>download('独立评分-'+p.batch+'.html',sheet(p),'text/html');
+    $('ratings').onchange=async event=>{
+      const result=$('agreement'), files=Array.from(event.target.files);
+      try {
+        if(files.length!==2) throw Error('请同时选择两份评分文件');
+        result.innerHTML=comparisonHTML(p,await Promise.all(files.map(async f=>JSON.parse(await f.text()))));
+      } catch(err){ result.textContent=err.message; }
+    };
+    return;
   }
   if (a === 'export') return reportPanel();
   if (a === 'reportMd') return reportFile();
@@ -2223,6 +2252,7 @@ async function action(el) {
     try {
       const request = {
         repeat: Number($('repeat').value),
+        autoAnalyze: $('lpAuto').checked,
         agent: $('agent').value,
         via: $('via')?.value || undefined,
         endpoint: state.agents.find((a) => a.id === $('agent').value)?.endpoint,
@@ -2574,6 +2604,7 @@ async function action(el) {
 }
 document.addEventListener('click', (evt) => {
   const el = evt.target.closest('[data-act]');
+  if(el?.dataset.act==='lpBack')evt.preventDefault();
   if (el && !el.disabled)
     action(el).catch((err) => {
       if (err.name !== 'AbortError') fail(err);
@@ -2685,6 +2716,7 @@ async function init() {
       unfold.add(t.key);
     }
   }
+  if (page==='analysis' && batch() && url.get('from') && candidates(batch()).some(t=>t.id===url.get('from')))loop.setFrom(bid,url.get('from'));
   if (url.get('q')) qid = url.get('q');
   if (url.get('suite')) sid = url.get('suite');
   render();
@@ -2709,4 +2741,10 @@ async function init() {
     } catch {}
   }, 3500);
 }
+const online=makeOnline({api,e,btn,modal,field,head,tag,toast,$,dlg,fail,sure,time});
+const loop=makeLoop({api,e,btn,modal,field,head,tag,toast,sync,render,$,dlg,openDetail,fail,sure,download,time,live,
+  get:()=>({state,b:batch(),list:mine(),page,detail}),
+  show:(id,p,cols=null)=>{bid=id;resetColumns();compare=cols;goto(p)},
+  editQ:(s,q)=>{sid=s.id;qid=q.id;edit(q)}
+});
 init().catch((err) => ($('view').textContent = err.message));

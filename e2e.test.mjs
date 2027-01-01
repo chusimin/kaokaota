@@ -233,3 +233,35 @@ test('AI 加场景、补一道题：排好题号和主线，保存前不动原�
   assert.equal(saved.rev, s.rev + 1);
   await assert.rejects(app.api('grow', { name: s.name, questions: s.questions, kind: 'question', scenario: '没有', flow }), /刷新/);
 });
+
+test('闭环保留原答和初版题集，撤回也生成版本，案例可重新调用同一 Agent', {timeout:30000}, async t=>{
+ const home=mkdtempSync(tmpdir()+'/loop-e2e-');
+ const app=await boot(21000+(process.pid%20000),{DATA_DIR:home,MODEL_BASE_URL:base+'/v1/',MODEL_NAME:'fake-1',MODEL_API_KEY:'test-only'});
+ t.after(()=>app.stop());
+ const s=(await app.api('state')).suites[0];
+ const {id}=await app.api('run',{suite:s.id,rev:s.rev,agent:'plain',ids:['S1'],version:'first'});
+ await app.finish(id);
+ const {issues}=await app.api('analysis',{id});
+ const f=issues[0];
+ assert.equal(f.key,'S1.M1');
+ const note={id,key:f.key,refs:[{step:1,quote:'坏答案'}],reason:'验收',kind:'内容错误',cause:'混合'};
+ await app.api('annotate',note);
+ assert.equal((await app.api('library',{id})).length,1);
+ const changes=[{key:f.key,old:f.rule,text:f.rule+' 允许等义表达。'}];
+ const s2=await app.api('save-rules',{id,rev:s.rev,changes});
+ await assert.rejects(app.api('save-rules',{id,rev:s.rev,changes}),/更新/);
+ const b=await app.finish((await app.api('retest',{id,mode:'score',rev:s2.rev})).id);
+ const snap=await app.api('detail',{id});
+ const after=await app.api('detail',{id:b.id});
+ assert.equal(after.rows[0].trace.filter(t=>!t.title.includes('判分')&&t.input).length,1);
+ assert.deepEqual(after.rows[0].answers,snap.rows[0].answers);
+ assert.equal(snap.suite.rev,s.rev);
+ const s3=await app.api('undo-rules',{id,rev:s2.rev});
+ assert.equal(s3.rev,s.rev+2);
+ assert.deepEqual(s3.questions[0].m,s.questions[0].m);
+ const retest=await app.finish((await app.api('retest',{id,mode:'cases',rev:s3.rev})).id);
+ assert.equal(retest.rows.length,1);
+ assert.equal((await app.api('library',{id}))[0].status,'仍有问题');
+ await app.api('review',{id,qid:'S1',flips:['M1']});
+ assert.equal((await app.api('library',{id})).length,0);
+});

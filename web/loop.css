@@ -1,0 +1,279 @@
+.lp {
+  overflow-wrap: anywhere;
+}
+.lpRow,
+.lpGrid,
+.lpStats {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+.lpRow {
+  margin: 8px 0;
+}
+.lpRow select,
+.lp select {
+  min-width: 0;
+  max-width: 100%;
+  width: auto;
+}
+.lpTabs {
+  margin: 16px 0 0;
+}
+.lpMore {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: auto;
+}
+.lpSwitch select {
+  flex: 1;
+  max-width: 640px;
+}
+.lpRow h3,
+.lp h4 {
+  margin: 4px 8px 4px 0;
+}
+.lpSection {
+  margin: 16px 0;
+  padding: 20px 24px;
+  min-width: 0;
+}
+.lpGrid,
+.lpStats {
+  align-items: stretch;
+  margin: 14px 0;
+}
+.lpGrid > div,
+.lpStats > div {
+  flex: 1 1 220px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--side);
+  border: 1px solid var(--line);
+  min-width: 0;
+}
+.lpStats > div {
+  flex-basis: 138px;
+}
+.lpGrid p,
+.lp small {
+  color: var(--sub);
+  font-size: 13px;
+}
+.lpStats strong {
+  display: block;
+  font-size: 18px;
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
+}
+.lpGrid button {
+  margin: 3px 4px 3px 0;
+}
+.lpGroup {
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+}
+.lp summary {
+  font-weight: 550;
+  padding: 9px 0;
+}
+.lpIssue,
+.lpNote {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 6px;
+  line-height: 1.7;
+}
+.lpIssue .lpRow,
+.lpNote .lpRow {
+  margin: 2px 0;
+}
+.lpFix {
+  color: #355566;
+}
+.lpSummary {
+  white-space: pre-wrap;
+  background: #eef6f1;
+  border-radius: 12px;
+  padding: 16px 20px;
+}
+.lpScroll {
+  overflow: auto;
+}
+.lp table {
+  width: 100%;
+  min-width: 650px;
+  text-align: left;
+  border-collapse: collapse;
+}
+.lp th,
+.lp td {
+  font-size: 13px;
+  border-bottom: 1px solid var(--line);
+  padding: 8px 9px;
+}
+.lp th {
+  background: var(--side);
+  color: var(--sub);
+  white-space: nowrap;
+}
+.lpGood {
+  color: var(--good);
+}
+.lpBad {
+  color: var(--red);
+}
+.lpPair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+}
+.lpPair > div {
+  min-width: 0;
+}
+.lpPair button {
+  margin-left: 6px;
+}
+.lp pre {
+  white-space: pre-wrap;
+  max-height: 42vh;
+  overflow: auto;
+  font: inherit;
+  line-height: 1.75;
+  background: var(--side);
+  padding: 10px;
+}
+.lpRef {
+  margin: 12px 0;
+}
+.lpRef pre:empty {
+  display: none;
+}
+.lpMenu {
+  margin: 18px 0;
+}
+.lpMenu .lpRow label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.lpRow input[type='checkbox'],
+.lpCheck {
+  width: auto;
+}
+.lpMenu [hidden],
+#traceBox [hidden] {
+  display: none !important;
+}
+.lpQ {
+  --lbg: #daefff;
+  --lfg: #115583;
+}
+.lpM {
+  --lbg: #fff1a8;
+  --lfg: #715100;
+}
+.lpV,
+.lpE {
+  --lbg: #ffd7d5;
+  --lfg: #9b211a;
+}
+.lpc,
+.vz-trace button.lpc {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  border: 0;
+  border-radius: 6px;
+  white-space: nowrap;
+  background: var(--lbg);
+  color: var(--lfg);
+  padding: 3px 7px;
+  line-height: 1.55;
+  flex-shrink: 0;
+}
+.vz-trace .lpMarked:not(.lpDim),
+.vz-trace .lpMarked:not(.lpDim) > td,
+.vz-trace .lpMarked:not(.lpDim) > th {
+  background: var(--lbg);
+  box-shadow: inset 3px 0 var(--lfg);
+}
+.vz-trace .lpMarked:not(tr) {
+  padding: 2px 6px;
+}
+.vz-trace .lpPin {
+  margin: 1px 3px;
+}
+.vz-trace summary:has(.lpPin) .vz-t {
+  flex-wrap: wrap;
+  height: auto;
+}
+@media (max-width: 760px) {
+  .lpSection {
+    padding: 12px;
+  }
+  .lpPair {
+    grid-template-columns: 1fr;
+  }
+  .lpRow select {
+    max-width: 100%;
+  }
+}
+.lpTrail {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: 12px;
+  margin-top: 18px;
+}
+.lpTrail .lpStage {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-start;
+  white-space: normal;
+  text-align: left;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: white;
+  line-height: 1.5;
+  min-width: 0;
+  border: 1px solid #ddd;
+}
+.lpStage strong {
+  font-size: 17px;
+}
+.lpStage span {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.lpTrail .lpStage.isNow {
+  color: white;
+  background: #202221;
+  border-color: #202221;
+}
+.lpStage.isNow small {
+  color: #bfe8cf;
+}
+.lpTrail button.lpStage:hover {
+  border-color: #242424;
+  box-shadow: 0 2px 6px #0001;
+}
+.lpStage.lpEmpty {
+  opacity: 0.65;
+}
+.lpNoteBar {
+  justify-content: space-between;
+}
+@media (max-width: 800px) {
+  .lpTrail {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .lpTrail .lpStage {
+    padding: 9px 12px;
+  }
+}

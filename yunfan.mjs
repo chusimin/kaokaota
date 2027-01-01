@@ -10,6 +10,8 @@ const files = ['src/writer.mjs', 'ui/prddoc.js'].map((f) => join(yunfanDir, f));
 const [writer, doc] = await Promise.all(files.map((f) => import(pathToFileURL(f))));
 const { scout, draft, revise, parts } = writer,
   D = doc.default;
+export const policy = () => writer.reviewPolicy;
+export const activate = (text) => writer.setReviewPolicy(text);
 export const source = files.map((f) => readFileSync(f, 'utf8'));
 const show = (name, sections) => D.join(name, sections).replaceAll(D.MARK, '【待确认】');
 
@@ -66,7 +68,7 @@ export async function yunfan(q, signal, trace, record, agent) {
       return job;
     },
     progress: (e) => {
-      if (e.type === 'start' && writing) phase = '写作 · ' + (parts[e.index]?.title || '全稿一致性自查');
+      if (e.type === 'start' && writing) phase = e.flows ? '写作 · 流程图分支自查' : '写作 · ' + (parts[e.index]?.title || '全稿一致性自查');
       if (e.type === 'part')
         trace('合并章节 · ' + (extra || parts[e.index].title), { output: show('本步内容', e.sections) });
       if (e.type === 'retry') trace('工作台自动重试', { output: e.why });
@@ -75,7 +77,7 @@ export async function yunfan(q, signal, trace, record, agent) {
   // 云帆说要另建一份文档时，真产品会接着把它写出来（ui/docs.js 的 runPrd）。这里照做，不然没写完就判分了。
   // 新建的如果是 PRD，真产品会先回头问需求，那就停在这里等用户。
   const fresh = async ({ title, ask }, message, n) => {
-    if (/PRD|产品需求文档/i.test(title)) return '新建文档《' + title + '》，先问清需求再写';
+    if (D.documentKind ? D.documentKind(title) === 'prd' : /PRD|产品需求文档/i.test(title)) return '新建文档《' + title + '》，先问清需求再写';
     open = { id: 'new' + n, title, kind: 'doc', ask: [ask, message].filter(Boolean).join('\n'), sections: [], history: [], questions: [] };
     p.docs.push(open);
     extra = title;
@@ -117,6 +119,7 @@ export async function yunfan(q, signal, trace, record, agent) {
       const r = await draft({ ...ctx, doc: target, ask: target.ask });
       target.sections = D.merge(r.sections, r.check?.sections || []);
       text = show(target.title || p.name, target.sections);
+      if (r.check?.flowWarning) trace('流程图复核未完成', {status: 'error', output: r.check.reply});
       if (r.check?.failed) trace('自查未完成', { status: 'error', output: r.check.why });
     } else {
       phase = '答疑与修订 · 第 ' + (i + 1) + ' 轮';

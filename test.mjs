@@ -377,3 +377,26 @@ test('示例记录对应现在的题集，每道标准答案都判及格', async
       assert.equal(r.grade.pass, true, r.id);
     }
 });
+
+import {paper,sheet,compare,comparisonHTML} from './web/blind.js';
+test('双人盲评只交付当时题面、规则和可见回答，缺证单列，Q不改变整题',()=>{
+ const p=paper({id:'abc',suite:{rev:6,questions:[q]},rows:[{id:'A0',grade:{pass:true,secret:'裁判意见'},answers:['实际一','实际二</pre><script>bad()']} ]});
+ const h=sheet(p);
+ assert(!/裁判意见|答一|<script>bad/.test(h));assert(h.includes('实际二'));
+ const a={batch:'abc',rev:6,reviewer:'甲',rows:keys(q).map(({id})=>[id[0]==='M'?'1':'0','材料'])};
+ const b=structuredClone(a);b.reviewer='乙';b.rows[6]=['1','<img>'];b.rows[7][0]='x';
+ assert.deepEqual(compare(p,[a,b]).stats,{整题:[1,1,0],M:[4,4,0],V:[2,2,0],Q:[0,1,1]});
+ assert(!comparisonHTML(p,[a,b]).includes('<img>'));
+ b.rows[4][0]='1';assert.deepEqual(compare(p,[a,b]).stats.整题,[0,1,0]);
+ b.rows[3][0]='x';assert.deepEqual(compare(p,[a,b]).stats.整题,[0,0,1]);
+ assert.throws(()=>compare(p,[a,a]));assert.throws(()=>compare(p,[a,{...b,batch:'abc2'}]));
+});
+test('拒绝重复规则和非二元判定，不把缺失回答记成失败',async()=>{
+ const rows=keys(q).map(({id})=>({id,hit:false,evidence:'证据'}));
+ const run=(rs,answers=q.answers)=>judge(q,answers,null,()=>{},async()=>JSON.stringify({rows:rs}));
+ await assert.rejects(run([...rows,rows[0]]),/判分不完整/);
+ await assert.rejects(run(rows.map(x=>({...x,hit:'0'}))),/判分不完整/);
+ await assert.rejects(run(rows,['不完整']),/缺少完整/);
+ // 有的模型用 1 和 0 回答，和 true、false 一个意思。
+ assert.deepEqual((await run(rows.map(x=>({...x,hit:0})))).items,(await run(rows)).items);
+});

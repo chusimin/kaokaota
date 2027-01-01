@@ -329,9 +329,19 @@ aside {
   color: var(--sub);
 }
 .navlabel {
-  margin: 16px 10px 6px;
+  margin: 14px 10px 4px;
   font-size: 12.5px;
   color: var(--sub);
+}
+/* 只给键盘和读屏用，看不见 */
+.unseen {
+  position: absolute;
+  width: 1px;
+  opacity: 0;
+}
+label:has(> .unseen:focus-visible) {
+  outline: 2px solid var(--blue);
+  outline-offset: 1px;
 }
 aside button,
 aside a {

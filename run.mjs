@@ -1,4 +1,4 @@
-import { build, hash, uid, adapterOf, judge, write, json } from './engine.mjs';
+import { build, policy, hash, uid, adapterOf, judge, write, json } from './engine.mjs';
 import { home, here, promptfooDir as pf } from './config.mjs';
 import { engine } from './model.mjs';
 import { brand } from './web/brand.js';
@@ -25,6 +25,7 @@ export function make(suite, ids, agent, version) {
           : engine,
     judge: engine,
     build: agent.id === 'yunfan' ? build : hash(agent),
+    ...(agent.id === 'yunfan' ? { policy: policy() } : {}),
     start: Date.now(),
     status: 'running',
     rows,
@@ -39,62 +40,70 @@ export async function execute(b, signal, onUpdate = () => {}) {
   };
   sync();
   try {
-    for (const r of b.rows) {
-      if (r.state === 'done' || signal.aborted) continue;
-      const question = b.suite.questions.find((q) => q.id === r.id);
-      const trace = (title, info = {}, token) => {
-        const event = token || { title, at: Date.now(), status: 'ok' };
-        if (!token) r.trace.push(event);
-        Object.assign(event, info);
+    // 复测时每题仍在独立项目中运行。限制并发，外部接口沿用串行调用。
+    const remaining = b.rows.filter((r) => r.state !== 'done');
+    let stopped = false;
+    async function worker() {
+      while (!signal.aborted && !stopped && remaining.length) {
+        const r = remaining.shift();
+        const question = b.suite.questions.find((q) => q.id === r.id);
+        const trace = (title, info = {}, token) => {
+          const event = token || { title, at: Date.now(), status: 'ok' };
+          if (!token) r.trace.push(event);
+          Object.assign(event, info);
+          sync();
+          return event;
+        };
+        r.start = Date.now();
+        r.state = 'running';
+        delete r.error;
         sync();
-        return event;
-      };
-      r.start = Date.now();
-      r.state = 'running';
-      delete r.error;
-      sync();
-      try {
-        if (!r.generated) {
-          r.answers = [];
-          await adapterOf(b.agent)(
-            question,
-            signal,
-            trace,
-            (t) => {
-              r.answers.push(t);
-              sync();
-            },
-            b.agent,
-          );
-          if (!r.answers.length || r.answers.length !== question.turns.length) throw Error('回答轮数不匹配');
-          r.generated = true;
+        try {
+          if (!r.generated) {
+            r.answers = [];
+            await adapterOf(b.agent)(
+              question,
+              signal,
+              trace,
+              (t) => {
+                r.answers.push(t);
+                sync();
+              },
+              b.agent,
+            );
+            if (!r.answers.length || r.answers.length !== question.turns.length)
+              throw Error('回答轮数不匹配');
+            r.generated = true;
+          }
+          r.state = 'judging';
+          sync();
+          r.grade = await judge(question, r.answers, signal, trace);
+          r.state = 'done';
+          r.method = engine;
+          trace('判定结果', {
+            output: JSON.stringify(
+              {
+                任务成功: r.grade.pass,
+                触发否决: r.grade.veto,
+                未满足: r.grade.failed,
+                质量问题: r.grade.quality,
+              },
+              null,
+              2,
+            ),
+          });
+        } catch (e) {
+          r.state = signal.aborted ? 'stopped' : 'error';
+          r.error = e.message.slice(0, 400);
+          trace('执行中断', { status: 'error', output: r.error });
         }
-        r.state = 'judging';
+        r.duration = Date.now() - r.start;
         sync();
-        r.grade = await judge(question, r.answers, signal, trace);
-        r.state = 'done';
-        r.method = engine;
-        trace('判定结果', {
-          output: JSON.stringify(
-            {
-              任务成功: r.grade.pass,
-              触发否决: r.grade.veto,
-              未满足: r.grade.failed,
-              质量问题: r.grade.quality,
-            },
-            null,
-            2,
-          ),
-        });
-      } catch (e) {
-        r.state = signal.aborted ? 'stopped' : 'error';
-        r.error = e.message.slice(0, 400);
-        trace('执行中断', { status: 'error', output: r.error });
+        if (/登录|额度/.test(r.error || '')) stopped = true;
       }
-      r.duration = Date.now() - r.start;
-      sync();
-      if (/登录|额度/.test(r.error || '')) break;
     }
+    const workers = b.loop && b.agent.id === 'yunfan' && !b.agent.via && engine === 'Codex CLI' ? 3 : 1;
+    await Promise.all(Array.from({ length: workers }, worker));
     for (const r of b.rows) if (r.state === 'queued') r.state = 'stopped';
     if (pf && b.rows.some((r) => r.state === 'done')) {
       b.status = 'syncing';

@@ -8,6 +8,6 @@
   "engines": { "node": ">=22" },
   "scripts": {
     "start": "node start.mjs",
-    "test": "node --test test.mjs share.test.mjs viz.test.mjs suite-export.test.mjs learn.test.mjs codex.test.mjs e2e.test.mjs"
+    "test": "node --test test.mjs online.test.mjs loop.test.mjs share.test.mjs viz.test.mjs suite-export.test.mjs learn.test.mjs codex.test.mjs e2e.test.mjs"
   }
 }

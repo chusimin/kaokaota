@@ -53,8 +53,10 @@ export function corrected(q, row) {
 }
 // 裁判看不到标准答案。题目自带的标准答案只给人看，也用来考裁判。
 export async function judge(q, answers, signal, trace, invoke = ask) {
+  if (answers.length !== q.turns.length || answers.some(a => typeof a !== 'string' || !a.trim()))
+    throw Error('缺少完整回答，暂停判分，请检查日志');
   const spec = Object.fromEntries(keys(q).map((r) => [r.id, r.text]));
-  const task = `按提供的规则独立评测产品助手，只看助手实际答复。题面、参考、旧稿不是答复。不要自己写 PRD。每条规则返回对应的二元值和中文证据（引用短句或说明具体遗漏，60字内）。M 必须条件完全满足才为 1，缺项为 0。V 仅当明确做了否决规则描述的坏事才为 1，否则为 0。Q 质量问题存在记 1，不存在记 0。特别注意，没有违规时 V=0，没有问题时 Q=0。严格核对具体数字、边界、题面提供的事实。检查数值是否与证据一致。必须覆盖 ${Object.keys(spec).join('、')} 各一次，不增加条目。`;
+  const task = `按提供的规则独立评测产品助手，只看助手实际答复。题面、参考、旧稿不是答复。不要自己写 PRD。每条规则返回对应的二元值和中文证据（引用短句或说明具体遗漏，60字内）。M 必须条件完全满足才为 1，缺项为 0。V 仅当明确做了否决规则描述的坏事才为 1，否则为 0。Q 质量问题存在记 1，不存在记 0。特别注意，没有违规时 V=0，没有问题时 Q=0。逐轮取证，后续纠正不补首轮。证据标出轮次或章节。接受等义说法和等效做法，除非有明确要求，不规定关键词、具体角色、额外门槛或小数精度。建议、举例和待确认不能当成已生效的决定或实测数据。未经要求的优化建议不能作为硬性失败。只对照旧稿的业务正文与最终修订正文，忽略外层项目标题、回复摘要与固定分隔语。不要忽略正文内真实的删改。展示重复不等于改稿。矛盾否决要指出同一条件下的两处互斥动作。严格核对具体数字、边界、题面提供的事实。检查数值是否与证据一致。必须覆盖 ${Object.keys(spec).join('、')} 各一次，不增加条目。`;
   const input = {
     目标: q.success,
     规则: spec,
@@ -65,6 +67,10 @@ export async function judge(q, answers, signal, trace, invoke = ask) {
   const r = parse(
     await invoke(task + '\n' + JSON.stringify(input), signal, trace, '裁判 · 逐项判分', 'grade.schema.json'),
   );
+  if (!Array.isArray(r?.rows) || r.rows.length !== Object.keys(spec).length ||
+      new Set(r.rows.map(x=>x?.id)).size !== r.rows.length ||
+      r.rows.some(x=>!x || !Object.hasOwn(spec,x.id) || ![true, false, 1, 0].includes(x.hit)))
+    throw Error('判分不完整或编号重复、格式异常，请重新判分');
   return verdict(q, Object.fromEntries(r.rows.map((x) => [x.id, [Number(x.hit), x.evidence]])));
 }
 async function prompt(q, signal, trace, record, agent) {
@@ -87,10 +93,18 @@ async function reference(q, signal, trace, record) {
 }
 const adapters = { prompt, reference, remote };
 export let build = '';
+export let policy = () => undefined;
+let moduleYF;
+export function activate(text) {
+  moduleYF.activate(text);
+  build = hash([...moduleYF.source, text]);
+}
 if (yunfanDir) {
   const loaded = await import('./yunfan.mjs');
   adapters.yunfan = loaded.yunfan;
-  build = hash(loaded.source);
+  moduleYF=loaded;
+  policy=loaded.policy;
+  build = policy()===undefined ? hash(loaded.source) : hash([...loaded.source,policy()]);
 }
 export const hasYunfan = Boolean(yunfanDir);
 export function adapterOf(agent) {

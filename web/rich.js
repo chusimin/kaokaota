@@ -37,7 +37,7 @@ export function rich(source, mark) {
     if (!line.trim()) i++;
     else if (/^\s*```/.test(line)) {
       const body = take(i + 1, (t) => !/^\s*```/.test(t));
-      out.push('<pre>' + escaped(body.join('\n')) + '</pre>');
+      out.push('<pre>' + (mark ? body.map((t,n)=>'<span'+at(i+n+1)+'>'+escaped(t)+'</span>').join('\n') : escaped(body.join('\n'))) + '</pre>');
       i += body.length + 2;
     } else if (heading) {
       out.push(`<div class="h h${heading[1].length}"${at(i)}>${inline(heading[2])}</div>`);

@@ -1,6 +1,8 @@
+import {createMonitor} from './online.mjs';
+import {loopAction,notes,completed,reconcileCases,finishCases} from './diagnose.mjs';
 import { shareService } from './share-server.mjs';
 import { brand } from './web/brand.js';
-import { reviewRules, assessmentBasis } from './rule-advice.mjs';
+import { reviewRules, assessmentBasis, designGuide } from './rule-advice.mjs';
 import { checkRuleSet, withReference } from './web/rule-tools.js';
 import { sameFlow, withFlows, validateFlows } from './web/structure.js';
 import { remoteProfile, setToken, ready as hasToken, sendTurn } from './remote.mjs';
@@ -18,6 +20,7 @@ for (const s of state.suites) s.questions = withFlows(s.questions);
 if (!existsSync(stateFile)) save();
 const busy = new Map();
 const shares = shareService();
+const online = createMonitor();
 const ready = (a) => (a.id === 'yunfan' ? hasYunfan : hasToken(a)) && (!a.via || hasToken(a.via));
 function batches() {
   return [
@@ -124,7 +127,7 @@ function validate(s) {
   validateFlows(qs);
   return { name: string(s.name, 80), questions: qs };
 }
-const criteria =
+const criteria = designGuide +
   '成功标准一句话。m 为可从输出核验的成功必须项，缺任一项失败。v 为明确的严重违规行为，出现任一项否决。b 为轻微质量问题描述，出现为 1。三组均为二元条件，避免混淆正反方向与重复扣分。必须项 2～4 条、否决 1～2 条、质量问题 2～3 条。不可要求回答猜测题面没给出的事实。';
 const writing =
   '全部用大白话写，句子要短，不用行话，没做过评测的人一看就懂。每条标准只说一件事，只能回答「有」或「没有」。answers 和 turns 一一对应，每项是这一轮的标准答案：直接写 AI 该回给用户的话，把必须项都做到、不碰否决项和质量问题就行，不写点评。';
@@ -189,6 +192,10 @@ async function generate(data, signal) {
   );
   return validate(out);
 }
+function postRun(runs){
+  const list=batches().map(referenced);
+  for(const r of runs) completed(list.find(x=>x.id===r.id),list);
+}
 function start(batches) {
   if (busy.size) throw Error('有评测正在运行，请稍后再发起');
   const ctrl = new AbortController();
@@ -197,11 +204,18 @@ function start(batches) {
     mkdirSync(home + '/' + b.id, { recursive: true });
     write(file(b.id), b);
   })
+    .then(()=>postRun(batches))
     .catch((e) => console.error('运行中断', e.message))
     .finally(() => batches.forEach((b) => busy.delete(b.id)));
   return { id: batches[0].id, group: batches[0].group };
 }
 const assets = {
+  '/online.js':['online.js','text/javascript'],
+  '/online.css':['online.css','text/css'],
+  '/loop.js': ['loop.js','text/javascript'],
+  '/loop.css': ['loop.css','text/css'],
+  '/diagnosis.js': ['diagnosis.js','text/javascript'],
+  '/blind.js': ['blind.js', 'text/javascript'],
   '/': ['index.html', 'text/html'],
   '/rule-tools.js': ['rule-tools.js', 'text/javascript'],
   '/structure.js': ['structure.js', 'text/javascript'],
@@ -236,7 +250,25 @@ const list = () => ({
   ),
   batches: batches().map(info),
 });
+function saveSuite(d) {
+    const next = validate(d),
+      prev = state.suites.find((x) => x.id === d.id);
+    if (d.id && !prev) throw Error('评测集不存在');
+    if (prev && d.rev !== prev.rev) throw Error('另一页面已修改该题集，请刷新');
+    if (prev)
+      for (const q of next.questions) {
+        const source = prev.questions.find((t) => t.id === q.id);
+        if (source?.refs) q.refs = source.refs;
+      }
+    const entry = { ...next, id: prev?.id || uid(), rev: (prev?.rev || 0) + 1 };
+    if (prev) write(home + '/analysis/suite-' + hash([prev.id,prev.rev]) + '.json',prev);
+    if (prev) state.suites.splice(state.suites.indexOf(prev), 1, entry);
+    else state.suites.push(entry);
+    save();
+    return entry;
+  }
 async function route(path, d, signal) {
+  if(path.startsWith('/api/online/'))return online.route(path.slice('/api/online/'.length),d,signal);
   if (path === '/api/state') return list();
   if (path === '/api/share-info') return shares.info();
   if (path === '/api/share-revoke') {
@@ -263,22 +295,7 @@ async function route(path, d, signal) {
     );
     return result;
   }
-  if (path === '/api/suite') {
-    const next = validate(d),
-      prev = state.suites.find((x) => x.id === d.id);
-    if (d.id && !prev) throw Error('评测集不存在');
-    if (prev && d.rev !== prev.rev) throw Error('另一页面已修改该题集，请刷新');
-    if (prev)
-      for (const q of next.questions) {
-        const source = prev.questions.find((t) => t.id === q.id);
-        if (source?.refs) q.refs = source.refs;
-      }
-    const entry = { ...next, id: prev?.id || uid(), rev: (prev?.rev || 0) + 1 };
-    if (prev) state.suites.splice(state.suites.indexOf(prev), 1, entry);
-    else state.suites.push(entry);
-    save();
-    return entry;
-  }
+  if (path === '/api/suite') return saveSuite(d);
   if (path === '/api/connection' || path === '/api/probe') {
     const old = state.agents.find((a) => a.id === d.id);
     if (d.id && !old?.endpoint) throw Error('接口配置不存在');
@@ -326,7 +343,9 @@ async function route(path, d, signal) {
     const target = via ? { ...agent, via } : agent;
     // 换了写作模型就是另一个版本，成绩要分开算。
     const version = string(d.version, 60) + (via ? ' · ' + via.model : '');
-    return start(series(suite, d.ids, target, version, d.repeat));
+    const runs=series(suite, d.ids, target, version, d.repeat);
+    for(const r of runs)r.autoAnalyze=d.autoAnalyze===true;
+    return start(runs);
   }
   if (path === '/api/calibrate') {
     const suite = state.suites.find((x) => x.id === d.suite);
@@ -351,9 +370,15 @@ async function route(path, d, signal) {
       row: { ...row, grade: corrected(b.suite.questions.find((q) => q.id === row.id), row) },
     };
   }
+  const op=path.slice(5);
+  if(['analysis','analyze','summary','annotate','library','repair-rules','save-rules','calibrate-pair','agent-plan','apply-policy','retest','undo-rules'].includes(op)){
+    const list=batches().map(referenced), b=list.find(x=>x.id===d.id);
+    if(!b) throw Error('批次不存在');
+    return loopAction({path:op,d,b,list,state,start,ready,saveSuite,busy:()=>busy.size,signal});
+  }
   const b = batches().find((x) => x.id === d.id);
   if (!b) throw Error('批次不存在');
-  if (path === '/api/detail') return referenced(b);
+  if (path === '/api/detail') return {...referenced(b),annotations:notes(b.id).issues||{}};
   if (path === '/api/review') {
     const row = b.rows.find((r) => r.id === d.qid);
     if (!row?.grade || busy.has(b.id)) throw Error('等这道题判完分再复核');
@@ -362,6 +387,9 @@ async function route(path, d, signal) {
     row.review = { at: Date.now(), flips: [...new Set(d.flips)] };
     if (state.batches.includes(b)) save();
     else write(file(b.id), b);
+    const reviewed=referenced(b);
+    reconcileCases(reviewed);
+    finishCases(reviewed);
     return { ok: true };
   }
   if (path === '/api/share-open') return shares.open(referenced(b), d);
@@ -371,7 +399,7 @@ async function route(path, d, signal) {
     return { ok: true };
   }
   if (path === '/api/resume') {
-    if (b.legacy || b.status === 'done' || (b.agent.id === 'yunfan' && b.build !== build))
+    if (b.legacy || b.status === 'done' || (b.agent.id === 'yunfan' && b.loop?.mode!=='score' && b.build !== build))
       throw Error('当前版本与原批次不同，请另开批次');
     if (
       b.agent.endpoint &&

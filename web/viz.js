@@ -321,7 +321,7 @@ function recordHTML(x, first, running) {
       ? ''
       : pane('输入', x.input) +
         (running ? '<div class="vz-io wait"><small>输出</small><i></i><i></i><i></i></div>' : pane('输出', x.output));
-  return `<div class="vz-rec"${first ? '' : ` id="trace-${x.num}"`}><small>${h(['#' + x.num, x.title, x.time, x.usage, brief].filter(Boolean).join('　·　'))}</small>${io ? `<div class="vz-ios">${io}</div>` : ''}</div>`;
+  return `<div class="vz-rec" data-num="${x.num}"${first ? '' : ` id="trace-${x.num}"`}><small>${h(['#' + x.num, x.title, x.time, x.usage, brief].filter(Boolean).join('　·　'))}</small>${io ? `<div class="vz-ios">${io}</div>` : ''}</div>`;
 }
 // 表格里用大白话叫每一步。
 const plainName = (title) =>
@@ -395,7 +395,7 @@ export function traceHTML(s, { answers = true, flags = {}, state = '', live = ''
         ask = paper(many ? '用户说' : '', `<p>${h(x.user)}</p>`),
         saw = x.saw || { docs: [], before: [], rules: '' },
         full = answers
-          ? `${toc}<div class="md plain">${rich(x.answer)}</div>`
+          ? `${toc}<div class="md plain">${rich(x.answer,n=>'data-trace-line="'+(n+1)+'"')}</div>`
           : `<a href="#answer-${x.n}">看${many ? `第 ${x.n} 轮的` : ''}回答（${count(x.answer.length)} 字） ↑</a>`;
       const reply = (more) =>
         x.answer
